@@ -132,6 +132,22 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
       const usage = await modelResult.usage;
       budget.recordTokens(usage.promptTokens, usage.completionTokens);
 
+      // Emit a cost_update event so observability (Langfuse forwarder, cost
+      // dashboard) can pick it up off the event stream without coupling to
+      // the loop. Sandbox seconds are emitted by the worker per-bash exec.
+      await deps.storage.appendEvent({
+        sessionId: input.sessionId,
+        event: {
+          kind: 'agent.run.cost_update',
+          payload: {
+            totalUsd: 0,
+            tokensIn: usage.promptTokens,
+            tokensOut: usage.completionTokens,
+            sandboxSeconds: 0,
+          },
+        },
+      });
+
       const parts = buildAssistantParts(accumulatedText, pendingToolCalls);
       const appended = await deps.storage.appendMessage({
         sessionId: input.sessionId,
