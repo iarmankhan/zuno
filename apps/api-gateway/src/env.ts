@@ -8,6 +8,7 @@ const EnvSchema = z.object({
   LANGFUSE_PUBLIC_KEY: z.string().min(1),
   LANGFUSE_SECRET_KEY: z.string().min(1),
   MODEL_PROVIDER: z.enum(['anthropic']).default('anthropic'),
+  MODEL_ID: z.string().min(1),
   MODEL_API_KEY: z.string().min(1),
   SANDBOX_KIND: z.enum(['local-docker']).default('local-docker'),
   SANDBOX_BASE_IMAGE: z.string().default('ghcr.io/zuno/sandbox-base:latest'),

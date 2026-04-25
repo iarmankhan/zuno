@@ -3,3 +3,12 @@ export type { AgentLoopDeps } from './deps.js';
 export { classifyModelError, type ModelError } from './classifier.js';
 export { retryWithBackoff, type RetryOptions } from './retry.js';
 export { Budget, type BudgetState } from './budget.js';
+export {
+  callModel,
+  createAnthropicModel,
+  generateOnce,
+  type AnthropicModelConfig,
+  type CallModelOpts,
+  type GenerateOnceOpts,
+  type GenerateOnceResult,
+} from './model.js';

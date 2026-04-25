@@ -1,4 +1,4 @@
-import { createAgentLoop, type AgentLoop } from '@zuno/agent-loop';
+import { createAgentLoop, createAnthropicModel, type AgentLoop } from '@zuno/agent-loop';
 import { createBuiltinMemory } from '@zuno/memory';
 import { createDockerSandbox } from '@zuno/sandbox-local-docker';
 import { createFsSkillRepository } from '@zuno/skills';
@@ -21,12 +21,10 @@ export function compose(env: Env): Composed {
     userSkillsRoot: 'user-skills',
     repoSkillsRoot: '.zuno/skills',
   });
-  const agentLoop = createAgentLoop({
-    storage,
-    sandbox,
-    memory,
-    skills,
-    model: { id: 'claude-sonnet-4-6', apiKey: env.MODEL_API_KEY },
+  const model = createAnthropicModel({
+    modelId: env.MODEL_ID,
+    apiKey: env.MODEL_API_KEY,
   });
+  const agentLoop = createAgentLoop({ storage, sandbox, memory, skills, model });
   return { agentLoop };
 }
