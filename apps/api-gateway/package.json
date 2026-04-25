@@ -5,6 +5,11 @@
   "license": "MIT",
   "type": "module",
   "main": "./src/server.ts",
+  "exports": {
+    ".": "./src/server.ts",
+    "./routes": "./src/routes.ts",
+    "./worker": "./src/worker.ts"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",

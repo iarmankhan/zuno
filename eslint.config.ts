@@ -11,6 +11,7 @@ export default tseslint.config(
       '**/*.config.{js,ts,mjs}',
       'tools/**',
       '**/drizzle.config.ts',
+      'tests/e2e/fixtures/**',
     ],
   },
   ...tseslint.configs.strictTypeChecked,
