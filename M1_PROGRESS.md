@@ -72,3 +72,23 @@ Append-only log of M1 ticket completion as Claude Code executes `M1_PLAN.md` aut
   - All access checks pass through unconditionally in M1 dev mode. Real Better Auth (organization, sso, api-key plugins) + GitHub App permission delegation are M2.
   - Exported AuthConfig shape unchanged across the M2 swap; consumers won't need to update call sites.
 
+---
+
+## Mid-stream cleanup — strict no-`as` discipline restored
+
+- **SHAs:** 148d7bf
+- **Status:** done
+- **Summary:** During #05/#06/#07/#08 I had been progressively adding files to the `consistent-type-assertions: off` override list. Reverted all but `packages/shared/src/ids.ts` (the canonical brand-helpers exception). Replaced `as` casts in `mappers.ts`, `event-mapper.ts`, `loop-context.ts`, and `errors.ts` with explicit field-by-field converters and proper TypeScript narrowing. 106/106 tests still pass.
+
+---
+
+## #08 — agent-loop runTurn
+
+- **SHAs:** 8612414
+- **Status:** done
+- **Summary:** The M1 heart. `createAgentLoop(deps).runTurn({sessionId})` orchestrates a single turn end-to-end: load + state-validate → heartbeat → emit turn.started → check iteration budget (grace-turn path) → call AI SDK streamText with our built-in tools → consume fullStream (text-delta + tool-call parts) → persist assistant message → dispatch each tool call via #07's dispatcher → flip tool-invocation parts to 'result' via updateMessageParts → emit message.completed and tool.called/completed events → decide outcome (continue / done / failed). loop.ts at 211/500 LOC; package at 978/2000. Helpers spilled into `loop-context.ts` and `loop-dispatch.ts`. 7 integration tests with hand-rolled in-memory Storage, stub Sandbox/Skills/MemoryProvider, and mock LanguageModelV1.
+- **Flags for review:**
+  - Worker_lost recovery just transitions back to `running` and re-runs the turn. M1 doesn't replay partial work or detect mid-stream tool failures — that's #14's territory.
+  - Compaction trigger is still a stub; #09 fills in the real path.
+  - Sub-agent dispatch (`waiting_on_children`) branch exists in TurnOutcome but isn't reachable in M1 (no `delegate_task` tool yet).
+
