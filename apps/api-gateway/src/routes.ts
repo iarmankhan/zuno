@@ -92,6 +92,25 @@ export function buildRoutes(deps: RouteDeps): Hono {
     return c.json({ sessionId: session.id, runUrl, eventsUrl });
   });
 
+  app.get('/agent/runs', async (c) => {
+    const auth = await requireAuth(c, deps.authCfg);
+    if (auth instanceof Response) return auth;
+    if (auth.kind !== 'user') return c.json({ error: 'forbidden', reason: 'list requires user actor' }, 403);
+    const limitRaw = c.req.query('limit');
+    const limit = limitRaw !== undefined ? Number.parseInt(limitRaw, 10) : 25;
+    const r = await deps.storage.listSessionsForUser(auth.userId, { limit });
+    if (!r.isOk()) return c.json({ error: 'storage_failed', reason: JSON.stringify(r.error) }, 500);
+    return c.json({
+      runs: r.value.map((s) => ({
+        id: s.id,
+        state: s.state,
+        startedAt: s.startedAt,
+        endedAt: s.endedAt,
+        endReason: s.endReason,
+      })),
+    });
+  });
+
   app.get('/agent/runs/:id', async (c) => {
     const auth = await requireAuth(c, deps.authCfg);
     if (auth instanceof Response) return auth;
