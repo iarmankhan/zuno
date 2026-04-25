@@ -103,3 +103,16 @@ Append-only log of M1 ticket completion as Claude Code executes `M1_PLAN.md` aut
   - Real Langfuse SDK integration deferred to M2 — the seam is in place; just need to drop in the `langfuse` dep + map events to traces. M1 DoD "traces visible in Langfuse" requires this work; flagging as a real gap.
   - `totalUsd` is hardcoded to 0 in cost_update events. Cost calculation belongs in the forwarder where unit prices are configured.
 
+---
+
+## #10 — api-gateway routes + worker
+
+- **SHAs:** f32e011
+- **Status:** done
+- **Summary:** Hono server with REST + SSE routes and an in-process worker poll loop. POST /agent/runs (creates + auto-runs), GET /:id snapshot, GET /:id/events SSE, POST messages/cancel, /healthz, /internal/cron/tick. Worker uses `reapStaleSessions(30s)` as the claim mechanism — sessions with stale heartbeats flip to `worker_lost` and are immediately re-run. Reaper loop on a 30s tick with a 60s threshold cleans up truly-dead workers. SIGINT/SIGTERM trigger graceful shutdown.
+- **Flags for review:**
+  - No unit tests; api-gateway routes and worker are exercised end-to-end by #14. The HTTP layer is thin enough that this trade-off is acceptable.
+  - Worker is single-threaded (one session per tick). Multi-instance gateway processes coordinate via the `setHeartbeat` claim. M2 candidate: parallel worker concurrency.
+  - The cron tick endpoint is a stub for M2 schedule polling (just returns ok).
+  - `getEvents` SSE subscriber wraps Storage.subscribeEvents (#05's polling-based iterator). The 200ms cadence carries through to the SSE client.
+
