@@ -2,15 +2,18 @@ import { Pool, type PoolClient } from 'pg';
 import { err, ok, type Result } from 'neverthrow';
 import {
   newId,
+  sessionId as sessionIdBrand,
   type EventSequence,
   type MessageId,
   type SessionId,
+  type TaskId,
   type UserId,
 } from '@zuno/shared';
 import type {
   AppendEventInput,
   AppendMessageInput,
   CreateSessionInput,
+  CreateTaskInput,
   EventRow,
   ListOpts,
   Message,
@@ -18,6 +21,8 @@ import type {
   SessionState,
   Storage,
   StorageError,
+  Task,
+  TaskStatus,
   UIMessagePart,
 } from '../interface/index.js';
 import {
@@ -26,6 +31,7 @@ import {
   parseUIMessageParts,
   rowToMessage,
   rowToSession,
+  rowToTask,
   sessionStateToJson,
 } from './mappers.js';
 import { rowToEvent, validateAgentEvent } from './event-mapper.js';
@@ -169,11 +175,50 @@ function makeStorage(executor: Executor): Storage {
       }
     },
 
-    setHeartbeat(_id, _at) {
-      return notImplemented('setHeartbeat');
+    async setHeartbeat(id: SessionId, at: Date): Promise<Result<void, StorageError>> {
+      try {
+        const result = await exec(
+          executor,
+          `UPDATE agent_sessions SET heartbeat_at = $1 WHERE id = $2 RETURNING id`,
+          [at, id],
+        );
+        if (result.rows.length === 0) {
+          return err({ kind: 'not_found', resource: 'agent_session', id });
+        }
+        return ok(undefined);
+      } catch (e) {
+        return err(unavailable(e));
+      }
     },
-    reapStaleSessions(_thresholdMs) {
-      return notImplemented('reapStaleSessions');
+
+    async reapStaleSessions(thresholdMs: number): Promise<Result<readonly SessionId[], StorageError>> {
+      try {
+        // Find running sessions whose heartbeat is older than threshold and
+        // mark them as worker_lost atomically. Returns the affected ids.
+        const result = await exec(
+          executor,
+          `UPDATE agent_sessions
+             SET state = jsonb_build_object(
+                   'kind', 'worker_lost',
+                   'lastHeartbeatAt', to_char(heartbeat_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+                 )
+           WHERE (state->>'kind') = 'running'
+             AND heartbeat_at IS NOT NULL
+             AND heartbeat_at < (now() - ($1 || ' milliseconds')::interval)
+           RETURNING id`,
+          [String(thresholdMs)],
+        );
+        const ids: SessionId[] = [];
+        for (const row of result.rows) {
+          if (typeof row !== 'object' || row === null || !('id' in row)) continue;
+          const id = row.id;
+          if (typeof id !== 'string') continue;
+          ids.push(sessionIdBrand(id));
+        }
+        return ok(ids);
+      } catch (e) {
+        return err(unavailable(e));
+      }
     },
 
     async appendMessage(input: AppendMessageInput): Promise<Result<Message, StorageError>> {
@@ -257,17 +302,65 @@ function makeStorage(executor: Executor): Storage {
       }
     },
 
-    createTask(_input) {
-      return notImplemented('createTask');
+    async createTask(input: CreateTaskInput): Promise<Result<Task, StorageError>> {
+      const id = newId();
+      try {
+        const result = await exec(
+          executor,
+          `INSERT INTO tasks (id, parent_session_id, brief, status)
+           VALUES ($1, $2, $3::jsonb, 'pending')
+           RETURNING *`,
+          [id, input.parentSessionId, JSON.stringify(input.brief)],
+        );
+        const row = result.rows[0];
+        if (row === undefined) return err({ kind: 'invariant_violation', reason: 'INSERT returned no row' });
+        return ok(rowToTask(row));
+      } catch (e) {
+        return err(unavailable(e));
+      }
     },
-    getTask(_id) {
-      return notImplemented('getTask');
+
+    async getTask(id: TaskId): Promise<Result<Task, StorageError>> {
+      try {
+        const result = await exec(executor, `SELECT * FROM tasks WHERE id = $1`, [id]);
+        const row = result.rows[0];
+        if (row === undefined) return err({ kind: 'not_found', resource: 'task', id });
+        return ok(rowToTask(row));
+      } catch (e) {
+        return err(unavailable(e));
+      }
     },
-    listChildTasks(_parentSessionId) {
-      return notImplemented('listChildTasks');
+
+    async listChildTasks(parentSessionIdValue: SessionId): Promise<Result<readonly Task[], StorageError>> {
+      try {
+        const result = await exec(
+          executor,
+          `SELECT * FROM tasks WHERE parent_session_id = $1 ORDER BY created_at ASC, id ASC`,
+          [parentSessionIdValue],
+        );
+        return ok(result.rows.map(rowToTask));
+      } catch (e) {
+        return err(unavailable(e));
+      }
     },
-    updateTaskStatus(_id, _status) {
-      return notImplemented('updateTaskStatus');
+
+    async updateTaskStatus(id: TaskId, status: TaskStatus): Promise<Result<void, StorageError>> {
+      try {
+        const isTerminal = status === 'completed' || status === 'failed' || status === 'cancelled';
+        const result = await exec(
+          executor,
+          `UPDATE tasks
+             SET status = $1,
+                 ended_at = CASE WHEN $2::boolean THEN now() ELSE ended_at END
+           WHERE id = $3
+           RETURNING id`,
+          [status, isTerminal, id],
+        );
+        if (result.rows.length === 0) return err({ kind: 'not_found', resource: 'task', id });
+        return ok(undefined);
+      } catch (e) {
+        return err(unavailable(e));
+      }
     },
 
     async appendEvent(input: AppendEventInput): Promise<Result<EventRow, StorageError>> {

@@ -14,6 +14,9 @@ import type {
   MessageRole,
   Session,
   SessionState,
+  Task,
+  TaskBrief,
+  TaskStatus,
   UIMessagePart,
 } from '../interface/index.js';
 
@@ -23,6 +26,10 @@ const SessionStateRowSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('waiting_on_children'), childIds: z.array(z.string().uuid()) }),
   z.object({ kind: z.literal('completed') }),
   z.object({ kind: z.literal('failed'), reason: z.string() }),
+  z.object({
+    kind: z.literal('worker_lost'),
+    lastHeartbeatAt: z.union([z.string(), z.date()]).transform((v) => (typeof v === 'string' ? new Date(v) : v)),
+  }),
 ]);
 
 const ActorKindSchema = z.enum(['user', 'service_account']);
@@ -229,4 +236,48 @@ export function actorToRow(actor: Session['actor']): { actor_kind: 'user' | 'ser
 
 export function sessionStateToJson(state: SessionState): string {
   return JSON.stringify(state);
+}
+
+const TaskBriefSchema: z.ZodType<TaskBrief> = z.object({
+  goal: z.string(),
+  context: z.string(),
+  toolsets: z.array(z.string()),
+  isolated: z.boolean(),
+});
+
+const TaskStatusSchema: z.ZodType<TaskStatus> = z.enum([
+  'pending',
+  'running',
+  'completed',
+  'failed',
+  'cancelled',
+]);
+
+const TaskRowSchema = z.object({
+  id: z.string().uuid(),
+  parent_session_id: z.string().uuid(),
+  child_session_id: z.string().uuid().nullable(),
+  brief: TaskBriefSchema,
+  status: TaskStatusSchema,
+  artifact_path: z.string().nullable(),
+  one_line_note: z.string().nullable(),
+  attempt_count: z.number().int(),
+  created_at: z.date(),
+  ended_at: z.date().nullable(),
+});
+
+export function rowToTask(row: unknown): Task {
+  const parsed = TaskRowSchema.parse(row);
+  return {
+    id: taskId(parsed.id),
+    parentSessionId: sessionId(parsed.parent_session_id),
+    childSessionId: parsed.child_session_id !== null ? sessionId(parsed.child_session_id) : null,
+    brief: parsed.brief,
+    status: parsed.status,
+    artifactPath: parsed.artifact_path,
+    oneLineNote: parsed.one_line_note,
+    attemptCount: parsed.attempt_count,
+    createdAt: parsed.created_at,
+    endedAt: parsed.ended_at,
+  };
 }

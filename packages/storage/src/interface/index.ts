@@ -35,7 +35,8 @@ export type SessionState =
   | { readonly kind: 'running' }
   | { readonly kind: 'waiting_on_children'; readonly childIds: readonly TaskId[] }
   | { readonly kind: 'completed' }
-  | { readonly kind: 'failed'; readonly reason: string };
+  | { readonly kind: 'failed'; readonly reason: string }
+  | { readonly kind: 'worker_lost'; readonly lastHeartbeatAt: Date };
 
 export interface Session {
   readonly id: SessionId;

@@ -1,6 +1,7 @@
 import type { Storage } from '../interface/index.js';
 import { runEventsConformance } from './events.js';
 import { runSessionsMessagesConformance } from './sessions-messages.js';
+import { runTasksReaperConformance } from './tasks-reaper.js';
 
 export interface ConformanceContext {
   readonly storage: Storage;
@@ -14,8 +15,7 @@ export interface ConformanceFactory {
 export function runStorageConformance(factory: ConformanceFactory): void {
   runSessionsMessagesConformance(factory);
   runEventsConformance(factory);
-  // Future sub-suites land here as their tickets ship:
-  // - runTasksReaperConformance(factory)   — issue #06
+  runTasksReaperConformance(factory);
 }
 
-export { runEventsConformance, runSessionsMessagesConformance };
+export { runEventsConformance, runSessionsMessagesConformance, runTasksReaperConformance };
