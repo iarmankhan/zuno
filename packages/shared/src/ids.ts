@@ -16,6 +16,7 @@ export type RepoId = Brand<string, 'RepoId'>;
 export type SkillId = Brand<string, 'SkillId'>;
 export type MemoryEntryId = Brand<string, 'MemoryEntryId'>;
 export type MemoryDraftId = Brand<string, 'MemoryDraftId'>;
+export type SnapshotId = Brand<string, 'SnapshotId'>;
 
 export type EventSequence = Brand<number, 'EventSequence'>;
 
@@ -32,6 +33,7 @@ export const repoId = (s: string): RepoId => s as RepoId;
 export const skillId = (s: string): SkillId => s as SkillId;
 export const memoryEntryId = (s: string): MemoryEntryId => s as MemoryEntryId;
 export const memoryDraftId = (s: string): MemoryDraftId => s as MemoryDraftId;
+export const snapshotId = (s: string): SnapshotId => s as SnapshotId;
 export const eventSequence = (n: number): EventSequence => n as EventSequence;
 
 export const newId = (): string => uuidv7();

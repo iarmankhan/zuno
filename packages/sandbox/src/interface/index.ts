@@ -1,15 +1,16 @@
 import type { Result } from 'neverthrow';
 import { z } from 'zod';
-import type { OrgId, RepoId, SessionId, WorkingCopyId, WorkspaceId } from '@zuno/shared';
+import type { OrgId, RepoId, SessionId, SnapshotId, WorkingCopyId, WorkspaceId } from '@zuno/shared';
+
+export type { SnapshotId } from '@zuno/shared';
 
 export type SandboxError =
   | { readonly kind: 'not_provisioned'; readonly reason: string }
   | { readonly kind: 'unhealthy'; readonly reason: string }
   | { readonly kind: 'timeout'; readonly reason: string }
   | { readonly kind: 'permission_denied'; readonly reason: string }
-  | { readonly kind: 'unavailable'; readonly reason: string };
-
-export type SnapshotId = string & { readonly __snapshot: true };
+  | { readonly kind: 'unavailable'; readonly reason: string }
+  | { readonly kind: 'execution_failed'; readonly reason: string };
 
 export interface ProvisionWorkspaceInput {
   readonly orgId: OrgId;

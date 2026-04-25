@@ -11,10 +11,7 @@ export interface Composed {
 
 export function compose(env: Env): Composed {
   const storage = createPostgresStorage({ connectionString: env.DATABASE_URL });
-  const sandbox = createDockerSandbox({
-    baseImage: env.SANDBOX_BASE_IMAGE,
-    workspaceMountRoot: '/var/zuno/workspaces',
-  });
+  const sandbox = createDockerSandbox({ baseImage: env.SANDBOX_BASE_IMAGE });
   const memory = createBuiltinMemory(storage);
   const skills = createFsSkillRepository({
     orgSkillsRoot: 'org-active-skills',
