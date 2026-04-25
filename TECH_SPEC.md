@@ -204,10 +204,6 @@ export interface Storage {
   setHeartbeat(id: SessionId, at: Date): Promise<Result<void, StorageError>>;
   reapStaleSessions(thresholdMs: number): Promise<Result<SessionId[], StorageError>>;
 
-  // Messages (append-only)
-  appendMessage(input: AppendMessageInput): Promise<Result<Message, StorageError>>;
-  getMessages(sessionId: SessionId, opts?: ListOpts): Promise<Result<Message[], StorageError>>;
-
   // Tasks (sub-agent dispatch)
   createTask(input: CreateTaskInput): Promise<Result<Task, StorageError>>;
   getTask(id: TaskId): Promise<Result<Task, StorageError>>;
@@ -241,8 +237,16 @@ export interface Storage {
   listMemoryDrafts(orgId: OrgId): Promise<Result<MemoryDraft[], StorageError>>;
   promoteMemoryDraft(id: MemoryDraftId): Promise<Result<MemoryEntry, StorageError>>;
 
+  // Messages — note: appendMessage / updateMessageParts use AI SDK UIMessagePart shape
+  appendMessage(input: AppendMessageInput): Promise<Result<Message, StorageError>>;
+  updateMessageParts(messageId: MessageId, parts: readonly UIMessagePart[]): Promise<Result<void, StorageError>>;
+  getMessages(sessionId: SessionId, opts?: ListOpts): Promise<Result<Message[], StorageError>>;
+
   // Transactions
   transaction<T>(fn: (tx: Storage) => Promise<Result<T, StorageError>>): Promise<Result<T, StorageError>>;
+
+  // Lifecycle: release any held resources (DB pool etc.). Idempotent.
+  close(): Promise<void>;
 }
 
 export type StorageError =
@@ -502,15 +506,22 @@ CREATE INDEX idx_agent_sessions_actor ON agent_sessions(actor_kind, actor_id);
 CREATE INDEX idx_agent_sessions_parent ON agent_sessions(parent_session_id);
 CREATE INDEX idx_agent_sessions_heartbeat ON agent_sessions(heartbeat_at) WHERE ended_at IS NULL;
 
--- Append-only message log
+-- Append-only message log. Storage = render shape: messages persist as
+-- AI SDK UIMessage so useChat / AI Elements consume rows with no converter.
+-- Tool messages express via tool-invocation parts on assistant messages,
+-- so the role enum drops 'tool' and gains 'data' (AI SDK's data-stream role).
+-- updated_at is set on tool-invocation 'call' → 'result' transitions
+-- (in-place row update via Storage.updateMessageParts).
 CREATE TABLE messages (
   id              uuid PRIMARY KEY,
   session_id      uuid NOT NULL REFERENCES agent_sessions(id) ON DELETE CASCADE,
-  role            text NOT NULL CHECK (role IN ('system','user','assistant','tool')),
-  content         jsonb NOT NULL,                  -- multimodal-friendly: text/image/tool-call/tool-result parts
+  role            text NOT NULL CHECK (role IN ('system','user','assistant','data')),
+  parts           jsonb NOT NULL,                  -- AI SDK UIMessagePart[]
+  attachments     jsonb,                            -- AI SDK Attachment[] | null (experimental_attachments)
   token_count_in  int,
   token_count_out int,
-  created_at      timestamptz NOT NULL DEFAULT now()
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  updated_at      timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_messages_session_created ON messages(session_id, created_at);
 
