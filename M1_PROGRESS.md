@@ -131,6 +131,20 @@ Append-only log of M1 ticket completion as Claude Code executes `M1_PLAN.md` aut
 
 ---
 
+## #14 — end-to-end M1 DoD smoke
+
+- **SHAs:** 7991765
+- **Status:** done (with caveats — see flags)
+- **Summary:** `tests/e2e` workspace package with three M1 DoD acceptance scenarios running against testcontainers Postgres + in-process stub Sandbox + scripted `LanguageModelV1`. (1) Happy-path: agent reads test, reads impl, edits the off-by-one bug, runs `node --test`, finishes — session ends `completed`, file content reflects the fix. (2) Budget exhaustion: `iterationBudget=0` triggers grace turn, ends `failed{budget_exhausted}`. (3) Camp B recovery: stale heartbeat → reaper flips to `worker_lost` → fresh `runTurn` recovers and finishes. 3 e2e scenarios green; total project test count: 155 across 8 packages.
+- **Flags for review:**
+  - **Real-Anthropic + real-Docker is NOT covered by automated tests.** No API key in CI; the manual demo path is documented in M1_REVIEW.md ("Demo instructions"). The DoD criterion "30+ minutes uninterrupted; traces visible in Langfuse" requires Arman to run the manual demo against a real Anthropic key + the local Docker sandbox + the local Langfuse Docker stack from `infra/docker-compose.yml`.
+  - The stub sandbox's `bash` shells via `spawnSync` against the host process. That works for the e2e because the test fixtures only run `node --test` against pure-JS files. A real coding task would need the Docker sandbox.
+  - The scripted model in M1 e2e doesn't exercise the AI SDK retry/classifier path (no rate limits to simulate). Classifier-handled errors are unit-tested in `agent-loop`'s `model.test.ts` already (9 tests).
+  - The `agent.run.completed` event is emitted only when the model returns no tool calls. The happy-path test confirms this flows end-to-end.
+  - **Real Langfuse trace verification is NOT in the e2e.** The observability seam (#13) is no-op when `LANGFUSE_HOST` is unset, which is the e2e's environment. The DoD criterion "traces visible in Langfuse" is a manual demo step until the real Langfuse SDK is wired in M2.
+
+---
+
 ## #10 — api-gateway routes + worker
 
 - **SHAs:** f32e011
