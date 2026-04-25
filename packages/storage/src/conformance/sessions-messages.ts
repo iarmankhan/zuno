@@ -1,0 +1,251 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { err, ok } from 'neverthrow';
+import { orgId, sessionId, userId, type SessionId } from '@zuno/shared';
+import type { ConformanceFactory } from './index.js';
+import type { Session, Storage } from '../interface/index.js';
+
+const ORG = orgId('00000000-0000-7000-8000-000000000001');
+const USER = userId('00000000-0000-7000-8000-000000000002');
+
+export function runSessionsMessagesConformance(factory: ConformanceFactory): void {
+  describe('Storage conformance: sessions + messages', () => {
+    let storage: Storage;
+    let teardown: () => Promise<void>;
+
+    beforeEach(async () => {
+      const ctx = await factory.create();
+      storage = ctx.storage;
+      teardown = ctx.teardown;
+    });
+
+    afterEach(async () => {
+      await teardown();
+    });
+
+    describe('createSession', () => {
+      it('persists a session row and returns it', async () => {
+        const result = await storage.createSession({
+          orgId: ORG,
+          actor: { kind: 'user', userId: USER },
+        });
+        expect(result.isOk()).toBe(true);
+        if (result.isOk()) {
+          expect(result.value.orgId).toBe(ORG);
+          expect(result.value.actor.kind).toBe('user');
+          expect(result.value.state.kind).toBe('pending');
+          expect(result.value.iterationBudget).toBe(1000);
+          expect(result.value.iterationsUsed).toBe(0);
+          expect(result.value.startedAt).toBeInstanceOf(Date);
+          expect(result.value.endedAt).toBeNull();
+        }
+      });
+
+      it('honours custom iterationBudget and tokenBudgetUsd', async () => {
+        const result = await storage.createSession({
+          orgId: ORG,
+          actor: { kind: 'user', userId: USER },
+          iterationBudget: 5,
+          tokenBudgetUsd: 0.25,
+        });
+        expect(result.isOk()).toBe(true);
+        if (result.isOk()) {
+          expect(result.value.iterationBudget).toBe(5);
+          expect(result.value.tokenBudgetUsd).toBe(0.25);
+        }
+      });
+    });
+
+    describe('getSession', () => {
+      it('returns the same session that was created', async () => {
+        const created = await storage.createSession({
+          orgId: ORG,
+          actor: { kind: 'user', userId: USER },
+        });
+        if (!created.isOk()) throw new Error('precondition: createSession failed');
+        const fetched = await storage.getSession(created.value.id);
+        expect(fetched.isOk()).toBe(true);
+        if (fetched.isOk()) expect(fetched.value.id).toBe(created.value.id);
+      });
+
+      it('returns not_found for an unknown id', async () => {
+        const result = await storage.getSession(sessionId('00000000-0000-7000-8000-deadbeef0000'));
+        expect(result.isErr()).toBe(true);
+        if (result.isErr()) expect(result.error.kind).toBe('not_found');
+      });
+    });
+
+    describe('listSessionsForUser', () => {
+      it('returns sessions for the given user, newest first', async () => {
+        const a = await storage.createSession({ orgId: ORG, actor: { kind: 'user', userId: USER } });
+        await new Promise((r) => setTimeout(r, 5));
+        const b = await storage.createSession({ orgId: ORG, actor: { kind: 'user', userId: USER } });
+        if (!a.isOk() || !b.isOk()) throw new Error('precondition: createSession failed');
+
+        const list = await storage.listSessionsForUser(USER, { limit: 10 });
+        expect(list.isOk()).toBe(true);
+        if (list.isOk()) {
+          expect(list.value.length).toBeGreaterThanOrEqual(2);
+          expect(list.value[0]?.startedAt.getTime()).toBeGreaterThanOrEqual(
+            list.value[1]?.startedAt.getTime() ?? 0,
+          );
+        }
+      });
+
+      it('does not return sessions belonging to another user', async () => {
+        const otherUser = userId('00000000-0000-7000-8000-000000000099');
+        await storage.createSession({ orgId: ORG, actor: { kind: 'user', userId: USER } });
+        await storage.createSession({ orgId: ORG, actor: { kind: 'user', userId: otherUser } });
+
+        const list = await storage.listSessionsForUser(USER, { limit: 100 });
+        expect(list.isOk()).toBe(true);
+        if (list.isOk()) {
+          for (const s of list.value) {
+            if (s.actor.kind === 'user') expect(s.actor.userId).toBe(USER);
+          }
+        }
+      });
+    });
+
+    describe('updateSessionState', () => {
+      it('persists a new state', async () => {
+        const created = await storage.createSession({ orgId: ORG, actor: { kind: 'user', userId: USER } });
+        if (!created.isOk()) throw new Error('precondition');
+        const update = await storage.updateSessionState(created.value.id, { kind: 'running' });
+        expect(update.isOk()).toBe(true);
+
+        const fetched = await storage.getSession(created.value.id);
+        if (!fetched.isOk()) throw new Error('precondition');
+        expect(fetched.value.state.kind).toBe('running');
+        expect(fetched.value.endedAt).toBeNull();
+      });
+
+      it('records ended_at and end_reason on terminal failed state', async () => {
+        const created = await storage.createSession({ orgId: ORG, actor: { kind: 'user', userId: USER } });
+        if (!created.isOk()) throw new Error('precondition');
+        const update = await storage.updateSessionState(created.value.id, {
+          kind: 'failed',
+          reason: 'budget_exhausted',
+        });
+        expect(update.isOk()).toBe(true);
+
+        const fetched = await storage.getSession(created.value.id);
+        if (!fetched.isOk()) throw new Error('precondition');
+        expect(fetched.value.state.kind).toBe('failed');
+        expect(fetched.value.endedAt).toBeInstanceOf(Date);
+        expect(fetched.value.endReason).toBe('budget_exhausted');
+      });
+
+      it('returns not_found for unknown id', async () => {
+        const result = await storage.updateSessionState(
+          sessionId('00000000-0000-7000-8000-deadbeef0000'),
+          { kind: 'running' },
+        );
+        expect(result.isErr()).toBe(true);
+        if (result.isErr()) expect(result.error.kind).toBe('not_found');
+      });
+    });
+
+    describe('appendMessage and getMessages', () => {
+      it('persists messages in append order for a session', async () => {
+        const created = await storage.createSession({ orgId: ORG, actor: { kind: 'user', userId: USER } });
+        if (!created.isOk()) throw new Error('precondition');
+
+        const m1 = await storage.appendMessage({
+          sessionId: created.value.id,
+          role: 'user',
+          content: [{ type: 'text', content: 'hello' }],
+        });
+        const m2 = await storage.appendMessage({
+          sessionId: created.value.id,
+          role: 'assistant',
+          content: [{ type: 'text', content: 'hi back' }],
+          tokenCountIn: 5,
+          tokenCountOut: 7,
+        });
+        expect(m1.isOk()).toBe(true);
+        expect(m2.isOk()).toBe(true);
+
+        const list = await storage.getMessages(created.value.id);
+        expect(list.isOk()).toBe(true);
+        if (list.isOk()) {
+          expect(list.value.length).toBe(2);
+          expect(list.value[0]?.role).toBe('user');
+          expect(list.value[1]?.role).toBe('assistant');
+          expect(list.value[1]?.tokenCountIn).toBe(5);
+          expect(list.value[1]?.tokenCountOut).toBe(7);
+        }
+      });
+
+      it('respects limit', async () => {
+        const created = await storage.createSession({ orgId: ORG, actor: { kind: 'user', userId: USER } });
+        if (!created.isOk()) throw new Error('precondition');
+        for (let i = 0; i < 5; i++) {
+          await storage.appendMessage({
+            sessionId: created.value.id,
+            role: 'user',
+            content: [{ type: 'text', content: `msg ${String(i)}` }],
+          });
+        }
+        const list = await storage.getMessages(created.value.id, { limit: 3 });
+        expect(list.isOk()).toBe(true);
+        if (list.isOk()) expect(list.value.length).toBe(3);
+      });
+    });
+
+    describe('transaction', () => {
+      it('commits when the inner function returns ok', async () => {
+        const result = await storage.transaction(async (tx) => {
+          const session = await tx.createSession({ orgId: ORG, actor: { kind: 'user', userId: USER } });
+          if (!session.isOk()) return err(session.error);
+          const msg = await tx.appendMessage({
+            sessionId: session.value.id,
+            role: 'user',
+            content: [{ type: 'text', content: 'inside tx' }],
+          });
+          if (!msg.isOk()) return err(msg.error);
+          return ok(session.value);
+        });
+        expect(result.isOk()).toBe(true);
+        if (result.isOk()) {
+          const fetched = await storage.getSession(result.value.id);
+          expect(fetched.isOk()).toBe(true);
+          const msgs = await storage.getMessages(result.value.id);
+          if (msgs.isOk()) expect(msgs.value.length).toBe(1);
+        }
+      });
+
+      it('rolls back when the inner function returns err', async () => {
+        const captured: { id: SessionId | null } = { id: null };
+        const result = await storage.transaction<Session>(async (tx) => {
+          const session = await tx.createSession({ orgId: ORG, actor: { kind: 'user', userId: USER } });
+          if (!session.isOk()) return err(session.error);
+          captured.id = session.value.id;
+          return err({ kind: 'invariant_violation', reason: 'forced rollback' });
+        });
+        expect(result.isErr()).toBe(true);
+        expect(captured.id).not.toBeNull();
+        if (captured.id !== null) {
+          const fetched = await storage.getSession(captured.id);
+          expect(fetched.isErr()).toBe(true);
+          if (fetched.isErr()) expect(fetched.error.kind).toBe('not_found');
+        }
+      });
+
+      it('rolls back when the inner function throws', async () => {
+        const captured: { id: SessionId | null } = { id: null };
+        const result = await storage.transaction<Session>(async (tx) => {
+          const session = await tx.createSession({ orgId: ORG, actor: { kind: 'user', userId: USER } });
+          if (!session.isOk()) return err(session.error);
+          captured.id = session.value.id;
+          throw new Error('boom');
+        });
+        expect(result.isErr()).toBe(true);
+        expect(captured.id).not.toBeNull();
+        if (captured.id !== null) {
+          const fetched = await storage.getSession(captured.id);
+          expect(fetched.isErr()).toBe(true);
+        }
+      });
+    });
+  });
+}

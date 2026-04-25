@@ -259,4 +259,7 @@ export interface Storage {
   promoteMemoryDraft(id: MemoryDraftId): Promise<Result<MemoryEntry, StorageError>>;
 
   transaction<T>(fn: (tx: Storage) => Promise<Result<T, StorageError>>): Promise<Result<T, StorageError>>;
+
+  // Lifecycle: release any held resources (DB pool, etc.). Idempotent.
+  close(): Promise<void>;
 }
