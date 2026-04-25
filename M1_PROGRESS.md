@@ -118,6 +118,19 @@ Append-only log of M1 ticket completion as Claude Code executes `M1_PLAN.md` aut
 
 ---
 
+## #12 — cli (zuno run/follow/runs list)
+
+- **SHAs:** c5812ac
+- **Status:** done
+- **Summary:** Thin REST+SSE wrapper around the api-gateway. `zuno run "<task>"` POSTs `/agent/runs` and SSE-tails until the session completes/fails. `zuno follow <sid> [--after <seq>]` replays + live-tails an existing run. `zuno runs list [--limit <n>]` calls a new `GET /agent/runs` endpoint on the api-gateway. Argv parser, SSE parser, REST client, and event formatter live in separate modules (each unit-tested in isolation; 25 tests). Connection config via `ZUNO_API_URL` (default `http://localhost:8080`) and `ZUNO_AUTH_TOKEN` (any non-empty value in M1 dev mode).
+- **Flags for review:**
+  - Built without `commander` / `yargs` — argv is simple enough that the in-house parser is ~50 LOC and lets tests run without spinning up the lib. Flagged in the commit body.
+  - Event formatter does not colorize output. M1 keeps `dim()` as an identity (no ANSI) to keep tests stable; M2 can add chalk + a `--no-color` flag.
+  - SSE parser is hand-rolled (~60 LOC). Handles chunk splits across event boundaries, multi-line `data:`, and `:` comment lines per the EventSource spec.
+  - `GET /agent/runs` returns the dev user's sessions via `listSessionsForUser` — there is no Postgres impl unit test for this method (covered in storage conformance via existing tests).
+
+---
+
 ## #10 — api-gateway routes + worker
 
 - **SHAs:** f32e011
