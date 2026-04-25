@@ -1,9 +1,17 @@
 import { Pool, type PoolClient } from 'pg';
 import { err, ok, type Result } from 'neverthrow';
-import { newId, type MessageId, type SessionId, type UserId } from '@zuno/shared';
+import {
+  newId,
+  type EventSequence,
+  type MessageId,
+  type SessionId,
+  type UserId,
+} from '@zuno/shared';
 import type {
+  AppendEventInput,
   AppendMessageInput,
   CreateSessionInput,
+  EventRow,
   ListOpts,
   Message,
   Session,
@@ -20,6 +28,7 @@ import {
   rowToSession,
   sessionStateToJson,
 } from './mappers.js';
+import { rowToEvent, validateAgentEvent } from './event-mapper.js';
 
 export interface PostgresStorageConfig {
   readonly connectionString: string;
@@ -56,6 +65,11 @@ function unavailable(reason: unknown): { kind: 'unavailable'; reason: string } {
 
 function notImplemented(method: string): never {
   throw new Error(`Storage.${method}: not yet implemented (out of M1 ticket #01 scope)`);
+}
+
+function isPgUniqueViolation(e: unknown): boolean {
+  if (typeof e !== 'object' || e === null || !('code' in e)) return false;
+  return e.code === '23505';
 }
 
 function makeStorage(executor: Executor): Storage {
@@ -256,14 +270,136 @@ function makeStorage(executor: Executor): Storage {
       return notImplemented('updateTaskStatus');
     },
 
-    appendEvent(_input) {
-      return notImplemented('appendEvent');
+    async appendEvent(input: AppendEventInput): Promise<Result<EventRow, StorageError>> {
+      try {
+        validateAgentEvent(input.event);
+      } catch (e) {
+        return err({ kind: 'invariant_violation', reason: e instanceof Error ? e.message : String(e) });
+      }
+      const id = newId();
+      const eventKind = input.event.kind;
+      const payloadJson = JSON.stringify(input.event.payload);
+      // Concurrent appends to the same session may compute the same MAX+1.
+      // Postgres rejects the duplicate via the (session_id, sequence) unique
+      // index; we retry, recomputing MAX. For 50 concurrent appends this
+      // converges within ~50 attempts.
+      for (let attempt = 0; attempt < 100; attempt++) {
+        try {
+          const result = await exec(
+            executor,
+            `WITH next_seq AS (
+               SELECT COALESCE((SELECT MAX(sequence) FROM events WHERE session_id = $2), 0) + 1 AS seq
+             )
+             INSERT INTO events (id, session_id, sequence, kind, payload)
+             SELECT $1, $2, next_seq.seq, $3, $4::jsonb
+             FROM next_seq
+             RETURNING *`,
+            [id, input.sessionId, eventKind, payloadJson],
+          );
+          const row = result.rows[0];
+          if (row === undefined) {
+            return err({ kind: 'invariant_violation', reason: 'INSERT returned no row' });
+          }
+          return ok(rowToEvent(row));
+        } catch (e) {
+          // pg unique_violation = 23505
+          if (isPgUniqueViolation(e)) {
+            // brief jittered backoff to spread retries
+            await new Promise<void>((resolve) => setTimeout(resolve, Math.random() * 5));
+            continue;
+          }
+          return err(unavailable(e));
+        }
+      }
+      return err({ kind: 'conflict', reason: 'appendEvent retry budget exhausted' });
     },
-    getEvents(_sessionIdValue, _after) {
-      return notImplemented('getEvents');
+
+    async getEvents(
+      sessionIdValue: SessionId,
+      after?: EventSequence,
+    ): Promise<Result<readonly EventRow[], StorageError>> {
+      try {
+        const afterSeq = after !== undefined ? Number(after) : 0;
+        const result = await exec(
+          executor,
+          `SELECT * FROM events
+           WHERE session_id = $1 AND sequence > $2
+           ORDER BY sequence ASC`,
+          [sessionIdValue, afterSeq],
+        );
+        return ok(result.rows.map(rowToEvent));
+      } catch (e) {
+        return err(unavailable(e));
+      }
     },
-    subscribeEvents(_sessionIdValue, _after) {
-      return notImplemented('subscribeEvents');
+
+    subscribeEvents(sessionIdValue: SessionId, after?: EventSequence): AsyncIterable<EventRow> {
+      if (executor.kind !== 'pool') {
+        return {
+          [Symbol.asyncIterator]() {
+            return {
+              next: () => Promise.resolve({ value: undefined, done: true as const }),
+            };
+          },
+        };
+      }
+      const pool = executor.pool;
+      let lastSeq = after !== undefined ? Number(after) : 0;
+      // Polling-only for M1. LISTEN/NOTIFY tracked in FOLLOW_UPS.md as a perf
+      // upgrade. Wrapped iterator + AbortController so the consumer's `break`
+      // (which calls iterator.return()) aborts the polling sleep promptly
+      // rather than waiting up to 200ms — and so a stranded iterator can't
+      // poll a closed pool.
+      const ac = new AbortController();
+      // Wrap aborted access in a function call so TS doesn't narrow the
+      // boolean to a constant after the while-condition check.
+      const isAborted = (): boolean => ac.signal.aborted;
+
+      async function* iterate(): AsyncIterable<EventRow> {
+        while (!isAborted()) {
+          const next = await pool.query(
+            `SELECT * FROM events WHERE session_id = $1 AND sequence > $2 ORDER BY sequence ASC`,
+            [sessionIdValue, lastSeq],
+          );
+          if (isAborted()) return;
+          for (const row of next.rows) {
+            if (isAborted()) return;
+            const ev = rowToEvent(row);
+            lastSeq = Number(ev.sequence);
+            yield ev;
+          }
+          if (isAborted()) return;
+          await new Promise<void>((resolve) => {
+            const t = setTimeout(resolve, 200);
+            ac.signal.addEventListener(
+              'abort',
+              () => {
+                clearTimeout(t);
+                resolve();
+              },
+              { once: true },
+            );
+          });
+        }
+      }
+
+      const innerIter = iterate()[Symbol.asyncIterator]();
+      return {
+        [Symbol.asyncIterator]() {
+          return {
+            async next() {
+              return innerIter.next();
+            },
+            async return(value?: unknown) {
+              ac.abort();
+              if (innerIter.return !== undefined) {
+                await innerIter.return(value);
+              }
+              return { value: undefined, done: true as const };
+            },
+          };
+        },
+      };
     },
 
     createSchedule(_input) {

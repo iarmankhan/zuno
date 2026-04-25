@@ -1,4 +1,5 @@
 import type { Storage } from '../interface/index.js';
+import { runEventsConformance } from './events.js';
 import { runSessionsMessagesConformance } from './sessions-messages.js';
 
 export interface ConformanceContext {
@@ -12,9 +13,9 @@ export interface ConformanceFactory {
 
 export function runStorageConformance(factory: ConformanceFactory): void {
   runSessionsMessagesConformance(factory);
+  runEventsConformance(factory);
   // Future sub-suites land here as their tickets ship:
-  // - runEventsConformance(factory)        — issue #05
   // - runTasksReaperConformance(factory)   — issue #06
 }
 
-export { runSessionsMessagesConformance };
+export { runEventsConformance, runSessionsMessagesConformance };

@@ -39,6 +39,7 @@ export default tseslint.config(
       'packages/shared/src/ids.ts',
       'packages/shared/src/errors.ts',
       'packages/storage/src/impl/mappers.ts',
+      'packages/storage/src/impl/event-mapper.ts',
     ],
     rules: {
       '@typescript-eslint/consistent-type-assertions': 'off',
