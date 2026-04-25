@@ -92,3 +92,14 @@ Append-only log of M1 ticket completion as Claude Code executes `M1_PLAN.md` aut
   - Compaction trigger is still a stub; #09 fills in the real path.
   - Sub-agent dispatch (`waiting_on_children`) branch exists in TurnOutcome but isn't reachable in M1 (no `delegate_task` tool yet).
 
+---
+
+## #13 — observability (Langfuse forwarder seam + cost_update)
+
+- **SHAs:** c1e9ad0
+- **Status:** done
+- **Summary:** `@zuno/observability` exports `createEventForwarder(config)` + `withLLMTrace` + `withToolTrace` with stable contracts that survive the M1→M2 swap. M1 forwarder is no-op when Langfuse env unset (CI / dev-without-langfuse path). The api-gateway worker (#10) will subscribe to Storage events and call `forward(event, scope)` for each AgentEvent. agent-loop's runTurn now emits `agent.run.cost_update` with token counts after the model call. 4 unit tests.
+- **Flags for review:**
+  - Real Langfuse SDK integration deferred to M2 — the seam is in place; just need to drop in the `langfuse` dep + map events to traces. M1 DoD "traces visible in Langfuse" requires this work; flagging as a real gap.
+  - `totalUsd` is hardcoded to 0 in cost_update events. Cost calculation belongs in the forwarder where unit prices are configured.
+
