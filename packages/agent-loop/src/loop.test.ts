@@ -1,0 +1,483 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { err, ok, type Result } from 'neverthrow';
+import { simulateReadableStream } from 'ai';
+import type {
+  LanguageModelV1,
+  LanguageModelV1CallOptions,
+  LanguageModelV1StreamPart,
+} from '@ai-sdk/provider';
+import {
+  eventSequence,
+  newId,
+  orgId,
+  sessionId as brandSessionId,
+  userId,
+  type EventSequence,
+  type MessageId,
+  type SessionId,
+  type UserId,
+} from '@zuno/shared';
+import type {
+  AppendEventInput,
+  AppendMessageInput,
+  CreateSessionInput,
+  EventRow,
+  ListOpts,
+  Message,
+  Session,
+  SessionState,
+  Storage,
+  StorageError,
+  UIMessagePart,
+} from '@zuno/storage/interface';
+import type { Sandbox, SandboxError } from '@zuno/sandbox/interface';
+import type { MemoryProvider } from '@zuno/memory/interface';
+import type { SkillRepository } from '@zuno/skills/interface';
+import { createAgentLoop } from './loop.js';
+import type { AgentLoopDeps } from './deps.js';
+
+const ORG = orgId('00000000-0000-7000-8000-000000000001');
+const USER = userId('00000000-0000-7000-8000-000000000002');
+
+interface InMemoryStorage extends Storage {
+  readonly sessions: Map<SessionId, Session>;
+  readonly messages: Map<SessionId, Message[]>;
+  readonly events: Map<SessionId, EventRow[]>;
+}
+
+function makeInMemoryStorage(): InMemoryStorage {
+  const sessions = new Map<SessionId, Session>();
+  const messages = new Map<SessionId, Message[]>();
+  const events = new Map<SessionId, EventRow[]>();
+  let nextSeq = 0;
+  function notImpl(name: string): () => Promise<never> {
+    return () => Promise.reject(new Error(`${name} not implemented in test`));
+  }
+
+  const storage: InMemoryStorage = {
+    sessions,
+    messages,
+    events,
+    createSession: (input: CreateSessionInput): Promise<Result<Session, StorageError>> => {
+      const id = brandSessionId(newId());
+      const sess: Session = {
+        id,
+        orgId: input.orgId,
+        actor: input.actor,
+        parentSessionId: input.parentSessionId ?? null,
+        workspaceId: input.workspaceId ?? null,
+        workingCopyId: null,
+        state: { kind: 'pending' },
+        iterationBudget: input.iterationBudget ?? 1000,
+        iterationsUsed: 0,
+        tokenBudgetUsd: input.tokenBudgetUsd ?? null,
+        heartbeatAt: null,
+        startedAt: new Date(),
+        endedAt: null,
+        endReason: null,
+      };
+      sessions.set(id, sess);
+      messages.set(id, []);
+      events.set(id, []);
+      return Promise.resolve(ok(sess));
+    },
+    getSession: async (id: SessionId): Promise<Result<Session, StorageError>> => {
+      const s = sessions.get(id);
+      if (s === undefined) return err({ kind: 'not_found', resource: 'agent_session', id });
+      return ok(s);
+    },
+    listSessionsForUser: async (
+      _uid: UserId,
+      _opts: ListOpts,
+    ): Promise<Result<readonly Session[], StorageError>> => ok([]),
+    updateSessionState: async (
+      id: SessionId,
+      state: SessionState,
+    ): Promise<Result<void, StorageError>> => {
+      const s = sessions.get(id);
+      if (s === undefined) return err({ kind: 'not_found', resource: 'agent_session', id });
+      sessions.set(id, {
+        ...s,
+        state,
+        endedAt: state.kind === 'completed' || state.kind === 'failed' ? new Date() : s.endedAt,
+        endReason: state.kind === 'failed' ? state.reason : s.endReason,
+      });
+      return ok(undefined);
+    },
+    setHeartbeat: async (id: SessionId, at: Date): Promise<Result<void, StorageError>> => {
+      const s = sessions.get(id);
+      if (s === undefined) return err({ kind: 'not_found', resource: 'agent_session', id });
+      sessions.set(id, { ...s, heartbeatAt: at });
+      return ok(undefined);
+    },
+    reapStaleSessions: async (
+      _thresholdMs: number,
+    ): Promise<Result<readonly SessionId[], StorageError>> => ok([]),
+    appendMessage: async (input: AppendMessageInput): Promise<Result<Message, StorageError>> => {
+      const id = newId();
+      const msg: Message = {
+        id,
+        role: input.role,
+        parts: [...input.parts],
+        content: input.parts
+          .filter((p): p is Extract<UIMessagePart, { type: 'text' }> => p.type === 'text')
+          .map((p) => p.text)
+          .join(''),
+        createdAt: new Date(),
+        ...(input.attachments !== undefined ? { experimental_attachments: [...input.attachments] } : {}),
+      };
+      const arr = messages.get(input.sessionId) ?? [];
+      arr.push(msg);
+      messages.set(input.sessionId, arr);
+      return ok(msg);
+    },
+    updateMessageParts: async (
+      id: MessageId,
+      parts: readonly UIMessagePart[],
+    ): Promise<Result<void, StorageError>> => {
+      for (const arr of messages.values()) {
+        const idx = arr.findIndex((m) => m.id === id);
+        if (idx !== -1) {
+          const prev = arr[idx];
+          if (prev !== undefined) {
+            arr[idx] = {
+              ...prev,
+              parts: [...parts],
+              content: parts
+                .filter((p): p is Extract<UIMessagePart, { type: 'text' }> => p.type === 'text')
+                .map((p) => p.text)
+                .join(''),
+            };
+          }
+          return ok(undefined);
+        }
+      }
+      return err({ kind: 'not_found', resource: 'message', id });
+    },
+    getMessages: async (
+      sid: SessionId,
+      _opts?: ListOpts,
+    ): Promise<Result<readonly Message[], StorageError>> => ok(messages.get(sid) ?? []),
+    createTask: notImpl('createTask'),
+    getTask: notImpl('getTask'),
+    listChildTasks: notImpl('listChildTasks'),
+    updateTaskStatus: notImpl('updateTaskStatus'),
+    appendEvent: async (input: AppendEventInput): Promise<Result<EventRow, StorageError>> => {
+      nextSeq += 1;
+      const row: EventRow = {
+        id: newId(),
+        sessionId: input.sessionId,
+        sequence: eventSequence(nextSeq),
+        event: input.event,
+        createdAt: new Date(),
+      };
+      const arr = events.get(input.sessionId) ?? [];
+      arr.push(row);
+      events.set(input.sessionId, arr);
+      return ok(row);
+    },
+    getEvents: async (sid, after) => {
+      const all = events.get(sid) ?? [];
+      const cutoff = after !== undefined ? Number(after) : 0;
+      return ok(all.filter((e) => Number(e.sequence) > cutoff));
+    },
+    subscribeEvents: (_sid: SessionId, _after?: EventSequence) => {
+      return {
+        [Symbol.asyncIterator]() {
+          return { next: () => Promise.resolve({ value: undefined, done: true as const }) };
+        },
+      };
+    },
+    createSchedule: notImpl('createSchedule'),
+    getSchedule: notImpl('getSchedule'),
+    listDueSchedules: notImpl('listDueSchedules'),
+    markScheduleFired: notImpl('markScheduleFired'),
+    pauseSchedule: notImpl('pauseSchedule'),
+    upsertWorkspace: notImpl('upsertWorkspace'),
+    getWorkspace: notImpl('getWorkspace'),
+    createWorkingCopy: notImpl('createWorkingCopy'),
+    destroyWorkingCopy: notImpl('destroyWorkingCopy'),
+    listOrgMemory: notImpl('listOrgMemory'),
+    listUserMemory: notImpl('listUserMemory'),
+    appendMemory: notImpl('appendMemory'),
+    removeMemory: notImpl('removeMemory'),
+    appendMemoryDraft: notImpl('appendMemoryDraft'),
+    listMemoryDrafts: notImpl('listMemoryDrafts'),
+    promoteMemoryDraft: notImpl('promoteMemoryDraft'),
+    transaction: notImpl('transaction'),
+    close: () => Promise.resolve(),
+  };
+  return storage;
+}
+
+function makeStubSandbox(): Sandbox {
+  const fail = (): Promise<Result<never, SandboxError>> =>
+    Promise.resolve(err({ kind: 'unavailable' as const, reason: 'stub sandbox' }));
+  return {
+    provisionWorkspace: fail,
+    snapshot: fail,
+    createWorkingCopy: fail,
+    destroyWorkingCopy: () => Promise.resolve(ok(undefined)),
+    pauseWorkingCopy: () => Promise.resolve(ok(undefined)),
+    resumeWorkingCopy: () => Promise.resolve(ok(undefined)),
+    readFile: fail,
+    writeFile: fail,
+    editFile: fail,
+    glob: fail,
+    exec: fail,
+    fetchHttp: fail,
+    health: () => Promise.resolve(ok({ ok: true } as const)),
+  };
+}
+
+function makeStubSkills(): SkillRepository {
+  return {
+    list: () => Promise.resolve(ok([])),
+    load: (_s, name) => Promise.resolve(err({ kind: 'not_found' as const, name })),
+    loadSupporting: () => Promise.resolve(ok('')),
+  };
+}
+
+function makeStubMemory(): MemoryProvider {
+  return {
+    name: 'stub',
+    buildSystemPromptBlock: () => Promise.resolve(ok('')),
+    prefetch: () => Promise.resolve(ok('')),
+    syncTurn: () => Promise.resolve(ok(undefined)),
+    toolDefinitions: () => [],
+    handleToolCall: () => Promise.resolve(ok(undefined)),
+  };
+}
+
+type DoGenerateReturn = Awaited<ReturnType<LanguageModelV1['doGenerate']>>;
+type DoStreamReturn = Awaited<ReturnType<LanguageModelV1['doStream']>>;
+
+interface MockImpl {
+  readonly doGenerate?: (a: LanguageModelV1CallOptions) => Promise<DoGenerateReturn>;
+  readonly doStream?: (a: LanguageModelV1CallOptions) => Promise<DoStreamReturn>;
+}
+
+function makeMockModel(impl: MockImpl): LanguageModelV1 {
+  return {
+    specificationVersion: 'v1',
+    provider: 'mock',
+    modelId: 'mock-model',
+    defaultObjectGenerationMode: 'json',
+    doGenerate:
+      impl.doGenerate ??
+      (() => Promise.reject(new Error('doGenerate not implemented'))),
+    doStream:
+      impl.doStream ??
+      (() => Promise.reject(new Error('doStream not implemented'))),
+  };
+}
+
+function streamOf(...chunks: LanguageModelV1StreamPart[]): DoStreamReturn {
+  return {
+    rawCall: { rawPrompt: '', rawSettings: {} },
+    stream: simulateReadableStream({ chunks }),
+  };
+}
+
+const finishStop: LanguageModelV1StreamPart = {
+  type: 'finish',
+  finishReason: 'stop',
+  usage: { promptTokens: 5, completionTokens: 3 },
+};
+
+const finishToolCalls: LanguageModelV1StreamPart = {
+  type: 'finish',
+  finishReason: 'tool-calls',
+  usage: { promptTokens: 5, completionTokens: 3 },
+};
+
+async function seed(storage: InMemoryStorage, prompt: string, iterationBudget = 10): Promise<SessionId> {
+  const created = await storage.createSession({
+    orgId: ORG,
+    actor: { kind: 'user', userId: USER },
+    iterationBudget,
+  });
+  if (!created.isOk()) throw new Error('seed: createSession failed');
+  await storage.appendMessage({
+    sessionId: created.value.id,
+    role: 'user',
+    parts: [{ type: 'text', text: prompt }],
+  });
+  return created.value.id;
+}
+
+describe('runTurn', () => {
+  let storage: InMemoryStorage;
+  let sandbox: Sandbox;
+  let skills: SkillRepository;
+  let memory: MemoryProvider;
+
+  beforeEach(() => {
+    storage = makeInMemoryStorage();
+    sandbox = makeStubSandbox();
+    skills = makeStubSkills();
+    memory = makeStubMemory();
+  });
+
+  afterEach(async () => {
+    await storage.close();
+  });
+
+  function loopWith(model: LanguageModelV1) {
+    const deps: AgentLoopDeps = { storage, sandbox, memory, skills, model };
+    return createAgentLoop(deps);
+  }
+
+  it('happy path: model returns final text without tool calls → session marked completed', async () => {
+    const sid = await seed(storage, 'fix the failing test in foo.test.js');
+    const model = makeMockModel({
+      doStream: () =>
+        Promise.resolve(
+          streamOf(
+            { type: 'text-delta', textDelta: 'Already passing.' },
+            finishStop,
+          ),
+        ),
+    });
+
+    const r = await loopWith(model).runTurn({ sessionId: sid });
+    expect(r.isOk()).toBe(true);
+    if (r.isOk()) expect(r.value.outcome.kind).toBe('done');
+
+    const sess = storage.sessions.get(sid);
+    expect(sess?.state.kind).toBe('completed');
+
+    const msgs = storage.messages.get(sid) ?? [];
+    expect(msgs.length).toBe(2); // user + assistant
+    expect(msgs[1]?.role).toBe('assistant');
+
+    const evts = storage.events.get(sid) ?? [];
+    const kinds = evts.map((e) => e.event.kind);
+    expect(kinds).toContain('agent.turn.started');
+    expect(kinds).toContain('agent.message.completed');
+    expect(kinds).toContain('agent.run.completed');
+  });
+
+  it('tool-call path: model emits a tool call → loop persists call, dispatches, flips to result, returns continue', async () => {
+    const sid = await seed(storage, 'find me bar.ts');
+    const model = makeMockModel({
+      doStream: () =>
+        Promise.resolve(
+          streamOf(
+            { type: 'text-delta', textDelta: 'Looking up.' },
+            {
+              type: 'tool-call',
+              toolCallType: 'function',
+              toolCallId: 'tc_1',
+              toolName: 'glob',
+              args: JSON.stringify({ pattern: '*.ts' }),
+            },
+            finishToolCalls,
+          ),
+        ),
+    });
+
+    const r = await loopWith(model).runTurn({ sessionId: sid });
+    expect(r.isOk()).toBe(true);
+    if (r.isOk()) expect(r.value.outcome.kind).toBe('continue');
+
+    const msgs = storage.messages.get(sid) ?? [];
+    expect(msgs.length).toBe(2);
+    const assistant = msgs[1];
+    // The tool call dispatched against the stub sandbox; result state should be
+    // flipped (with an error result, since stub sandbox returns unavailable).
+    const inv = assistant?.parts.find((p) => p.type === 'tool-invocation');
+    expect(inv).toBeDefined();
+    if (inv !== undefined) {
+      expect(inv.toolInvocation.state).toBe('result');
+    }
+
+    const evts = storage.events.get(sid) ?? [];
+    const kinds = evts.map((e) => e.event.kind);
+    expect(kinds).toContain('agent.tool.called');
+    expect(kinds).toContain('agent.tool.completed');
+  });
+
+  it('budget exhaustion: iterationsUsed >= budget → grace turn, then failed', async () => {
+    const sid = await seed(storage, 'task', 0); // budget=0 → exhausted immediately
+    const model = makeMockModel({
+      doStream: () =>
+        Promise.resolve(
+          streamOf(
+            { type: 'text-delta', textDelta: 'Wrapping up.' },
+            finishStop,
+          ),
+        ),
+    });
+
+    const r = await loopWith(model).runTurn({ sessionId: sid });
+    expect(r.isOk()).toBe(true);
+    if (r.isOk() && r.value.outcome.kind === 'failed') {
+      expect(r.value.outcome.reason).toBe('budget_exhausted');
+    } else {
+      throw new Error(`expected failed outcome with budget_exhausted, got ${JSON.stringify(r)}`);
+    }
+
+    const sess = storage.sessions.get(sid);
+    expect(sess?.state.kind).toBe('failed');
+    if (sess?.state.kind === 'failed') expect(sess.state.reason).toBe('budget_exhausted');
+
+    const evts = storage.events.get(sid) ?? [];
+    const failed = evts.find((e) => e.event.kind === 'agent.run.failed');
+    expect(failed).toBeDefined();
+  });
+
+  it('rejects non-existent session', async () => {
+    const model = makeMockModel({});
+    const r = await loopWith(model).runTurn({
+      sessionId: brandSessionId('00000000-0000-7000-8000-deadbeef0000'),
+    });
+    expect(r.isErr()).toBe(true);
+    if (r.isErr()) expect(r.error.kind).toBe('session_not_found');
+  });
+
+  it('rejects already-terminal session', async () => {
+    const sid = await seed(storage, 'task');
+    await storage.updateSessionState(sid, { kind: 'completed' });
+    const model = makeMockModel({});
+    const r = await loopWith(model).runTurn({ sessionId: sid });
+    expect(r.isErr()).toBe(true);
+    if (r.isErr()) expect(r.error.kind).toBe('invalid_state');
+  });
+
+  it('crash recovery: a session in pending state advances to running on first turn', async () => {
+    const sid = await seed(storage, 'task');
+    const sessBefore = storage.sessions.get(sid);
+    expect(sessBefore?.state.kind).toBe('pending');
+
+    const model = makeMockModel({
+      doStream: () =>
+        Promise.resolve(streamOf({ type: 'text-delta', textDelta: 'done' }, finishStop)),
+    });
+    await loopWith(model).runTurn({ sessionId: sid });
+
+    const sessAfter = storage.sessions.get(sid);
+    expect(sessAfter?.state.kind).toBe('completed');
+    // Heartbeat was set during the turn.
+    expect(sessAfter?.heartbeatAt).toBeInstanceOf(Date);
+  });
+
+  it('crash recovery: a worker_lost session is recoverable; runTurn flips it to running', async () => {
+    const sid = await seed(storage, 'task');
+    await storage.updateSessionState(sid, {
+      kind: 'worker_lost',
+      lastHeartbeatAt: new Date(Date.now() - 60_000),
+    });
+
+    const model = makeMockModel({
+      doStream: () =>
+        Promise.resolve(streamOf({ type: 'text-delta', textDelta: 'recovered' }, finishStop)),
+    });
+
+    const r = await loopWith(model).runTurn({ sessionId: sid });
+    expect(r.isOk()).toBe(true);
+
+    const sess = storage.sessions.get(sid);
+    expect(sess?.state.kind).toBe('completed');
+  });
+});

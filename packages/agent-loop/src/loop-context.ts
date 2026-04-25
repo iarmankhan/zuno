@@ -1,0 +1,121 @@
+import type { CoreMessage, ToolSet } from 'ai';
+import {
+  workingCopyId as brandWorkingCopyId,
+  type Tool,
+  type ToolContext,
+} from '@zuno/shared';
+import type { Message, Session, Storage } from '@zuno/storage/interface';
+
+export const SYSTEM_PROMPT = `You are Zuno, a coding agent that works inside a sandboxed Docker workspace.
+You have a small set of built-in tools (read, write, edit, bash, fetch, glob, load_skill).
+Use them to inspect and edit code, run tests, and iterate.
+When the task is complete, reply with a final message describing what you did and stop calling tools.
+Be terse. Commit your changes via the bash tool when finished.`;
+
+export async function loadSession(
+  storage: Storage,
+  sessionId: Session['id'],
+): Promise<Session | null> {
+  const r = await storage.getSession(sessionId);
+  return r.isOk() ? r.value : null;
+}
+
+export async function loadCoreMessages(
+  storage: Storage,
+  sessionId: Session['id'],
+): Promise<readonly CoreMessage[]> {
+  const r = await storage.getMessages(sessionId);
+  if (!r.isOk()) return [];
+  return uiMessagesToCoreMessages(r.value);
+}
+
+/**
+ * Convert UIMessage-shaped persisted rows to AI SDK CoreMessage form for
+ * streamText. Text parts become string content; tool-invocation parts in
+ * 'call' / 'partial-call' state become assistant tool calls; 'result' state
+ * becomes a separate tool message in addition to the call. Reasoning, source,
+ * file, and step-start parts are dropped at the boundary — the model doesn't
+ * need them as input for the next turn.
+ */
+export function uiMessagesToCoreMessages(messages: readonly Message[]): readonly CoreMessage[] {
+  const out: CoreMessage[] = [];
+  for (const msg of messages) {
+    if (msg.role === 'system' || msg.role === 'user') {
+      let text = '';
+      for (const p of msg.parts) {
+        if (p.type === 'text') text += p.text;
+      }
+      if (text.length === 0) continue;
+      if (msg.role === 'system') out.push({ role: 'system', content: text });
+      else out.push({ role: 'user', content: text });
+      continue;
+    }
+    if (msg.role === 'assistant') {
+      const assistantContent: (
+        | { type: 'text'; text: string }
+        | { type: 'tool-call'; toolCallId: string; toolName: string; args: unknown }
+      )[] = [];
+      const toolResults: { type: 'tool-result'; toolCallId: string; toolName: string; result: unknown }[] = [];
+      for (const p of msg.parts) {
+        if (p.type === 'text') {
+          assistantContent.push({ type: 'text', text: p.text });
+        } else if (p.type === 'tool-invocation') {
+          const inv = p.toolInvocation;
+          if (inv.state === 'call' || inv.state === 'partial-call') {
+            assistantContent.push({
+              type: 'tool-call',
+              toolCallId: inv.toolCallId,
+              toolName: inv.toolName,
+              args: inv.args,
+            });
+          } else {
+            // 'result' state: include both the call (so the model sees what was invoked) and the result
+            assistantContent.push({
+              type: 'tool-call',
+              toolCallId: inv.toolCallId,
+              toolName: inv.toolName,
+              args: inv.args,
+            });
+            toolResults.push({
+              type: 'tool-result',
+              toolCallId: inv.toolCallId,
+              toolName: inv.toolName,
+              result: inv.result,
+            });
+          }
+        }
+      }
+      if (assistantContent.length > 0) out.push({ role: 'assistant', content: assistantContent });
+      if (toolResults.length > 0) out.push({ role: 'tool', content: toolResults });
+    }
+  }
+  return out;
+}
+
+/**
+ * Convert our Tool[] to AI SDK's tool registry. Tools are exposed without
+ * `execute` because the agent loop dispatches them manually after streaming.
+ *
+ * AI SDK's ToolSet is `Record<string, CoreTool>`. With our omit-execute pattern
+ * the inferred type matches structurally, so no cast is needed.
+ */
+export function buildAiSdkToolRegistry(tools: readonly Tool[]): ToolSet {
+  const registry: ToolSet = {};
+  for (const t of tools) {
+    registry[t.name] = {
+      description: t.description,
+      parameters: t.inputSchema,
+    };
+  }
+  return registry;
+}
+
+export function buildToolContext(session: Session, signal: AbortSignal): ToolContext {
+  return {
+    orgId: session.orgId,
+    sessionId: session.id,
+    actor: session.actor,
+    workingCopyId: session.workingCopyId ?? brandWorkingCopyId('00000000-0000-0000-0000-000000000000'),
+    signal,
+  };
+}
