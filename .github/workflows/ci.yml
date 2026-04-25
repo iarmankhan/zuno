@@ -21,4 +21,4 @@ jobs:
       - run: pnpm turbo run typecheck
       - run: pnpm lint
       - run: pnpm loc-budget
-      - run: pnpm turbo run test
+      - run: pnpm test

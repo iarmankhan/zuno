@@ -14,7 +14,13 @@
       "outputs": []
     },
     "test": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^typecheck"],
+      "inputs": [
+        "src/**/*.ts",
+        "vitest.config.ts",
+        "tsconfig.json",
+        "package.json"
+      ],
       "outputs": ["coverage/**"]
     }
   }
