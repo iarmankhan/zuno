@@ -2,7 +2,7 @@ import { err, ok, type Result } from 'neverthrow';
 import { messageId as brandMessageId, type AgentEvent, type SessionId } from '@zuno/shared';
 import type { AgentLoopDeps } from './deps.js';
 import { Budget, type BudgetState } from './budget.js';
-import { decideCompaction } from './compaction.js';
+import { compactIfNeeded, splitSession } from './compaction.js';
 import { createBuiltinTools } from './built-in-tools.js';
 import { callModel } from './model.js';
 import {
@@ -26,7 +26,8 @@ export type TurnOutcome =
   | { readonly kind: 'continue' }
   | { readonly kind: 'done' }
   | { readonly kind: 'failed'; readonly reason: string }
-  | { readonly kind: 'waiting' };
+  | { readonly kind: 'waiting' }
+  | { readonly kind: 'split'; readonly newSessionId: SessionId };
 
 export interface RunTurnOutput {
   readonly outcome: TurnOutcome;
@@ -73,12 +74,33 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
         event: { kind: 'agent.turn.started', payload: { turnIndex } },
       });
 
-      // Compaction trigger is a stub for ticket #08; #09 fills in the real path.
-      void decideCompaction;
-
       const isGraceTurn = budget.iterationsExhausted();
 
-      const messages = await loadCoreMessages(deps.storage, input.sessionId);
+      const ac = new AbortController();
+      const rawMessages = await loadCoreMessages(deps.storage, input.sessionId);
+      const compaction = await compactIfNeeded(deps.model, rawMessages, {}, ac.signal);
+
+      if (compaction.kind === 'split_required') {
+        const split = await splitSession({
+          storage: deps.storage,
+          parent: session,
+          summary: compaction.summary,
+        });
+        if (!split.isOk()) {
+          await markFailed(deps, input.sessionId, `session split failed: ${split.error.reason}`);
+          return ok({
+            outcome: { kind: 'failed', reason: 'context_overflow_unrecoverable' },
+            budget: budget.snapshot(),
+          });
+        }
+        await deps.storage.updateSessionState(input.sessionId, { kind: 'completed' });
+        return ok({
+          outcome: { kind: 'split', newSessionId: split.value.newSessionId },
+          budget: budget.snapshot(),
+        });
+      }
+
+      const messages = compaction.kind === 'compacted' ? compaction.messages : rawMessages;
       const systemMessages = isGraceTurn
         ? [
             { role: 'system' as const, content: SYSTEM_PROMPT },
@@ -93,7 +115,6 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
 
       const tools = createBuiltinTools(deps.sandbox, deps.skills);
       const toolRegistry = buildAiSdkToolRegistry(tools);
-      const ac = new AbortController();
       const toolCtx = buildToolContext(session, ac.signal);
 
       let modelResult;
