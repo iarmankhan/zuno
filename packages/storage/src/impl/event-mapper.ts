@@ -1,6 +1,12 @@
 import { z } from 'zod';
-import type { AgentEvent } from '@zuno/shared';
-import { eventSequence, sessionId } from '@zuno/shared';
+import type { Actor, AgentEvent } from '@zuno/shared';
+import {
+  eventSequence,
+  messageId,
+  serviceAccountId,
+  sessionId,
+  userId,
+} from '@zuno/shared';
 import type { EventRow } from '../interface/index.js';
 
 const ActorSchema = z.union([
@@ -117,22 +123,138 @@ const EventRowSchema = z.object({
   created_at: z.date(),
 });
 
+type ZodAgentEvent = z.infer<typeof AgentEventSchema>;
+type ZodActor = z.infer<typeof ActorSchema>;
+
+function toActor(a: ZodActor): Actor {
+  if (a.kind === 'user') return { kind: 'user', userId: userId(a.userId) };
+  return { kind: 'service_account', serviceAccountId: serviceAccountId(a.serviceAccountId) };
+}
+
+// Zod-parsed events have plain strings where AgentEvent uses branded ids
+// (MessageId, SessionId, UserId, ServiceAccountId). This converter brands
+// each event variant explicitly so the resulting AgentEvent is properly typed
+// without an `as` cast.
+function toAgentEvent(e: ZodAgentEvent): AgentEvent {
+  switch (e.kind) {
+    case 'agent.run.created':
+      return {
+        kind: 'agent.run.created',
+        payload: {
+          actor: toActor(e.payload.actor),
+          promptPreview: e.payload.promptPreview,
+          ...(e.payload.parentSessionId !== undefined
+            ? { parentSessionId: sessionId(e.payload.parentSessionId) }
+            : {}),
+        },
+      };
+    case 'agent.turn.started':
+      return { kind: 'agent.turn.started', payload: { turnIndex: e.payload.turnIndex } };
+    case 'agent.message.token':
+      return {
+        kind: 'agent.message.token',
+        payload: { turnIndex: e.payload.turnIndex, delta: e.payload.delta },
+      };
+    case 'agent.message.completed':
+      return {
+        kind: 'agent.message.completed',
+        payload: {
+          messageId: messageId(e.payload.messageId),
+          role: 'assistant',
+          contentSummary: e.payload.contentSummary,
+        },
+      };
+    case 'agent.tool.called':
+      return {
+        kind: 'agent.tool.called',
+        payload: {
+          toolCallId: e.payload.toolCallId,
+          tool: e.payload.tool,
+          argsSummary: e.payload.argsSummary,
+        },
+      };
+    case 'agent.tool.completed':
+      return {
+        kind: 'agent.tool.completed',
+        payload: {
+          toolCallId: e.payload.toolCallId,
+          status: e.payload.status,
+          summary: e.payload.summary,
+        },
+      };
+    case 'agent.subagent.dispatched':
+      return {
+        kind: 'agent.subagent.dispatched',
+        payload: { childSessionId: sessionId(e.payload.childSessionId), brief: e.payload.brief },
+      };
+    case 'agent.subagent.completed':
+      return {
+        kind: 'agent.subagent.completed',
+        payload: {
+          childSessionId: sessionId(e.payload.childSessionId),
+          status: e.payload.status,
+          artifactPath: e.payload.artifactPath,
+          oneLineNote: e.payload.oneLineNote,
+        },
+      };
+    case 'agent.plan.updated':
+      return {
+        kind: 'agent.plan.updated',
+        payload: {
+          planPath: e.payload.planPath,
+          checkboxesDone: e.payload.checkboxesDone,
+          checkboxesTotal: e.payload.checkboxesTotal,
+        },
+      };
+    case 'agent.run.waiting_on_children':
+      return {
+        kind: 'agent.run.waiting_on_children',
+        payload: { childSessionIds: e.payload.childSessionIds.map((s) => sessionId(s)) },
+      };
+    case 'agent.run.warning':
+      return {
+        kind: 'agent.run.warning',
+        payload: { reason: e.payload.reason, retryEligible: e.payload.retryEligible },
+      };
+    case 'agent.run.cost_update':
+      return {
+        kind: 'agent.run.cost_update',
+        payload: {
+          totalUsd: e.payload.totalUsd,
+          tokensIn: e.payload.tokensIn,
+          tokensOut: e.payload.tokensOut,
+          sandboxSeconds: e.payload.sandboxSeconds,
+        },
+      };
+    case 'agent.run.completed':
+      return {
+        kind: 'agent.run.completed',
+        payload: {
+          finalMessageId: messageId(e.payload.finalMessageId),
+          artifacts: [...e.payload.artifacts],
+        },
+      };
+    case 'agent.run.failed':
+      return {
+        kind: 'agent.run.failed',
+        payload: { reason: e.payload.reason, retryEligible: e.payload.retryEligible },
+      };
+  }
+}
+
 export function rowToEvent(row: unknown): EventRow {
   const parsed = EventRowSchema.parse(row);
   const eventInput = { kind: parsed.kind, payload: parsed.payload };
-  // Zod-parsed type drops branded ids (UserId, MessageId, SessionId, …) inside
-  // payloads to bare strings; cast back at the boundary. event-mapper.ts is in
-  // the consistent-type-assertions override list.
-  const eventResult = AgentEventSchema.parse(eventInput) as AgentEvent;
+  const zEvent = AgentEventSchema.parse(eventInput);
   return {
     id: parsed.id,
     sessionId: sessionId(parsed.session_id),
     sequence: eventSequence(parsed.sequence),
-    event: eventResult,
+    event: toAgentEvent(zEvent),
     createdAt: parsed.created_at,
   };
 }
 
 export function validateAgentEvent(e: unknown): AgentEvent {
-  return AgentEventSchema.parse(e) as AgentEvent;
+  return toAgentEvent(AgentEventSchema.parse(e));
 }

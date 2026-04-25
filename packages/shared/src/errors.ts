@@ -3,5 +3,7 @@ export interface ProgrammerError extends Error {
 }
 
 export function isProgrammerError(e: unknown): e is ProgrammerError {
-  return e instanceof Error && 'kind' in e && (e as { kind: unknown }).kind === 'programmer_error';
+  if (!(e instanceof Error)) return false;
+  if (!('kind' in e)) return false;
+  return e.kind === 'programmer_error';
 }

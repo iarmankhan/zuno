@@ -35,13 +35,11 @@ export default tseslint.config(
     },
   },
   {
-    files: [
-      'packages/shared/src/ids.ts',
-      'packages/shared/src/errors.ts',
-      'packages/storage/src/impl/mappers.ts',
-      'packages/storage/src/impl/event-mapper.ts',
-    ],
+    files: ['packages/shared/src/ids.ts'],
     rules: {
+      // Branded ID construction is the canonical use of `as` — there is no
+      // runtime way to materialize a Brand<string, X> from a plain string.
+      // This override is scoped to the brand-helpers file only.
       '@typescript-eslint/consistent-type-assertions': 'off',
     },
   },
