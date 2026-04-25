@@ -105,6 +105,19 @@ Append-only log of M1 ticket completion as Claude Code executes `M1_PLAN.md` aut
 
 ---
 
+## #09 — compaction (full)
+
+- **SHAs:** bf2d38e
+- **Status:** done
+- **Summary:** `compactIfNeeded(model, messages, limits, signal)` summarizes older messages via `generateOnce` when estimated tokens cross the 75% threshold. Summary lands as a system-role "Earlier in this session: …" message; recent N (default 20) messages stay verbatim. `splitSession({ storage, parent, summary })` is the fallback when even (summary + recent) exceeds threshold — child session inherits actor/workspace/remaining-budget; parent stays intact (compaction never deletes durable state). Loop integration in `runTurn`: after `loadCoreMessages`, call compaction; on `compacted` swap context; on `split_required` call `splitSession`, mark parent `completed`, return new `TurnOutcome` variant `{ kind: 'split', newSessionId }`. 10 unit tests.
+- **Flags for review:**
+  - Token estimator is heuristic (~4 chars/token) — AI SDK 4 doesn't expose a tokenizer for the active model. Threshold has slack to absorb the inaccuracy. Real tokenizer integration is a M2 candidate (added to FOLLOW_UPS reasoning).
+  - `splitSession` does NOT mark the parent as a terminal state — that's the loop's responsibility (it sets `completed`). The split's child carries `parent.iterationBudget - parent.iterationsUsed` (min 1) so the budget is genuinely shared, not duplicated.
+  - The split-`TurnOutcome` adds a new variant. The api-gateway worker (#10) currently drops `split` outcomes the same way as `done`/`failed`/`waiting`; the child session will be picked up on the next worker tick because `splitSession` flips it to `running` immediately. No worker-side change needed for M1.
+  - Compaction + split paths are exercised by unit tests against the in-memory storage; they are NOT exercised in the api-gateway integration. The e2e DoD scenario (#14) doesn't hit them either (the sample-repo task is small). Real-world compaction behavior is unproven until M1 DoD live demo + M2 long-running tasks.
+
+---
+
 ## #10 — api-gateway routes + worker
 
 - **SHAs:** f32e011
