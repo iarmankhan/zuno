@@ -1,0 +1,262 @@
+import type { Result } from 'neverthrow';
+import type {
+  Actor,
+  AgentEvent,
+  EventSequence,
+  MemoryDraftId,
+  MemoryEntryId,
+  MessageId,
+  OrgId,
+  RepoId,
+  ScheduleId,
+  SessionId,
+  TaskId,
+  UserId,
+  WorkingCopyId,
+  WorkspaceId,
+} from '@zuno/shared';
+
+export type StorageError =
+  | { readonly kind: 'not_found'; readonly resource: string; readonly id: string }
+  | { readonly kind: 'conflict'; readonly reason: string }
+  | { readonly kind: 'unavailable'; readonly reason: string }
+  | { readonly kind: 'invariant_violation'; readonly reason: string };
+
+export type SessionState =
+  | { readonly kind: 'pending' }
+  | { readonly kind: 'running' }
+  | { readonly kind: 'waiting_on_children'; readonly childIds: readonly TaskId[] }
+  | { readonly kind: 'completed' }
+  | { readonly kind: 'failed'; readonly reason: string };
+
+export interface Session {
+  readonly id: SessionId;
+  readonly orgId: OrgId;
+  readonly actor: Actor;
+  readonly parentSessionId: SessionId | null;
+  readonly workspaceId: WorkspaceId | null;
+  readonly workingCopyId: WorkingCopyId | null;
+  readonly state: SessionState;
+  readonly iterationBudget: number;
+  readonly iterationsUsed: number;
+  readonly tokenBudgetUsd: number | null;
+  readonly heartbeatAt: Date | null;
+  readonly startedAt: Date;
+  readonly endedAt: Date | null;
+  readonly endReason: string | null;
+}
+
+export interface CreateSessionInput {
+  readonly orgId: OrgId;
+  readonly actor: Actor;
+  readonly parentSessionId?: SessionId;
+  readonly workspaceId?: WorkspaceId;
+  readonly iterationBudget?: number;
+  readonly tokenBudgetUsd?: number;
+}
+
+export interface MessagePart {
+  readonly type: 'text' | 'image' | 'tool_call' | 'tool_result';
+  readonly content: unknown;
+}
+
+export interface Message {
+  readonly id: MessageId;
+  readonly sessionId: SessionId;
+  readonly role: 'system' | 'user' | 'assistant' | 'tool';
+  readonly content: readonly MessagePart[];
+  readonly tokenCountIn: number | null;
+  readonly tokenCountOut: number | null;
+  readonly createdAt: Date;
+}
+
+export interface AppendMessageInput {
+  readonly sessionId: SessionId;
+  readonly role: Message['role'];
+  readonly content: readonly MessagePart[];
+  readonly tokenCountIn?: number;
+  readonly tokenCountOut?: number;
+}
+
+export interface TaskBrief {
+  readonly goal: string;
+  readonly context: string;
+  readonly toolsets: readonly string[];
+  readonly isolated: boolean;
+}
+
+export type TaskStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
+
+export interface Task {
+  readonly id: TaskId;
+  readonly parentSessionId: SessionId;
+  readonly childSessionId: SessionId | null;
+  readonly brief: TaskBrief;
+  readonly status: TaskStatus;
+  readonly artifactPath: string | null;
+  readonly oneLineNote: string | null;
+  readonly attemptCount: number;
+  readonly createdAt: Date;
+  readonly endedAt: Date | null;
+}
+
+export interface CreateTaskInput {
+  readonly parentSessionId: SessionId;
+  readonly brief: TaskBrief;
+}
+
+export interface EventRow {
+  readonly id: string;
+  readonly sessionId: SessionId;
+  readonly sequence: EventSequence;
+  readonly event: AgentEvent;
+  readonly createdAt: Date;
+}
+
+export interface AppendEventInput {
+  readonly sessionId: SessionId;
+  readonly event: AgentEvent;
+}
+
+export interface MemoryEntry {
+  readonly id: MemoryEntryId;
+  readonly orgId: OrgId;
+  readonly userId: UserId | null;
+  readonly content: string;
+  readonly charCount: number;
+  readonly source: 'admin' | 'promoted_draft' | 'user';
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface AppendMemoryInput {
+  readonly orgId: OrgId;
+  readonly userId: UserId | null;
+  readonly content: string;
+  readonly source: MemoryEntry['source'];
+}
+
+export interface MemoryDraft {
+  readonly id: MemoryDraftId;
+  readonly orgId: OrgId;
+  readonly draftKind: 'memory' | 'skill';
+  readonly proposedContent: string;
+  readonly sourceSessionId: SessionId | null;
+  readonly status: 'pending' | 'approved' | 'rejected';
+  readonly createdAt: Date;
+}
+
+export interface AppendMemoryDraftInput {
+  readonly orgId: OrgId;
+  readonly draftKind: 'memory' | 'skill';
+  readonly proposedContent: string;
+  readonly sourceSessionId: SessionId | null;
+}
+
+export interface Workspace {
+  readonly id: WorkspaceId;
+  readonly orgId: OrgId;
+  readonly repoId: RepoId;
+  readonly sandboxKind: string;
+  readonly sandboxRef: string;
+  readonly baseSnapshot: string | null;
+  readonly status: 'warming' | 'ready' | 'degraded' | 'destroyed';
+  readonly lastUsedAt: Date;
+  readonly createdAt: Date;
+}
+
+export interface UpsertWorkspaceInput {
+  readonly orgId: OrgId;
+  readonly repoId: RepoId;
+  readonly sandboxKind: string;
+  readonly sandboxRef: string;
+  readonly baseSnapshot?: string;
+  readonly status: Workspace['status'];
+}
+
+export interface WorkingCopy {
+  readonly id: WorkingCopyId;
+  readonly workspaceId: WorkspaceId;
+  readonly sessionId: SessionId;
+  readonly sandboxRef: string;
+  readonly branchName: string;
+  readonly status: 'active' | 'paused' | 'destroyed';
+  readonly createdAt: Date;
+  readonly destroyedAt: Date | null;
+}
+
+export interface CreateWorkingCopyInput {
+  readonly workspaceId: WorkspaceId;
+  readonly sessionId: SessionId;
+  readonly sandboxRef: string;
+  readonly branchName: string;
+}
+
+export interface Schedule {
+  readonly id: ScheduleId;
+  readonly orgId: OrgId;
+  readonly serviceAccountId: string;
+  readonly cronExpr: string;
+  readonly promptTemplate: string;
+  readonly active: boolean;
+  readonly failCount: number;
+  readonly maxFailBeforePause: number;
+  readonly pausedAt: Date | null;
+  readonly nextRunAt: Date | null;
+}
+
+export interface CreateScheduleInput {
+  readonly orgId: OrgId;
+  readonly serviceAccountId: string;
+  readonly cronExpr: string;
+  readonly promptTemplate: string;
+  readonly outputDestination: unknown;
+  readonly createdBy: UserId;
+}
+
+export interface ListOpts {
+  readonly limit?: number;
+  readonly cursor?: string;
+}
+
+export interface Storage {
+  createSession(input: CreateSessionInput): Promise<Result<Session, StorageError>>;
+  getSession(id: SessionId): Promise<Result<Session, StorageError>>;
+  listSessionsForUser(userId: UserId, opts: ListOpts): Promise<Result<readonly Session[], StorageError>>;
+  updateSessionState(id: SessionId, state: SessionState): Promise<Result<void, StorageError>>;
+  setHeartbeat(id: SessionId, at: Date): Promise<Result<void, StorageError>>;
+  reapStaleSessions(thresholdMs: number): Promise<Result<readonly SessionId[], StorageError>>;
+
+  appendMessage(input: AppendMessageInput): Promise<Result<Message, StorageError>>;
+  getMessages(sessionId: SessionId, opts?: ListOpts): Promise<Result<readonly Message[], StorageError>>;
+
+  createTask(input: CreateTaskInput): Promise<Result<Task, StorageError>>;
+  getTask(id: TaskId): Promise<Result<Task, StorageError>>;
+  listChildTasks(parentSessionId: SessionId): Promise<Result<readonly Task[], StorageError>>;
+  updateTaskStatus(id: TaskId, status: TaskStatus): Promise<Result<void, StorageError>>;
+
+  appendEvent(input: AppendEventInput): Promise<Result<EventRow, StorageError>>;
+  getEvents(sessionId: SessionId, after?: EventSequence): Promise<Result<readonly EventRow[], StorageError>>;
+  subscribeEvents(sessionId: SessionId, after?: EventSequence): AsyncIterable<EventRow>;
+
+  createSchedule(input: CreateScheduleInput): Promise<Result<Schedule, StorageError>>;
+  getSchedule(id: ScheduleId): Promise<Result<Schedule, StorageError>>;
+  listDueSchedules(at: Date): Promise<Result<readonly Schedule[], StorageError>>;
+  markScheduleFired(id: ScheduleId, nextRunAt: Date): Promise<Result<void, StorageError>>;
+  pauseSchedule(id: ScheduleId, reason: string): Promise<Result<void, StorageError>>;
+
+  upsertWorkspace(input: UpsertWorkspaceInput): Promise<Result<Workspace, StorageError>>;
+  getWorkspace(orgId: OrgId, repoId: RepoId): Promise<Result<Workspace | null, StorageError>>;
+  createWorkingCopy(input: CreateWorkingCopyInput): Promise<Result<WorkingCopy, StorageError>>;
+  destroyWorkingCopy(id: WorkingCopyId): Promise<Result<void, StorageError>>;
+
+  listOrgMemory(orgId: OrgId): Promise<Result<readonly MemoryEntry[], StorageError>>;
+  listUserMemory(orgId: OrgId, userId: UserId): Promise<Result<readonly MemoryEntry[], StorageError>>;
+  appendMemory(input: AppendMemoryInput): Promise<Result<MemoryEntry, StorageError>>;
+  removeMemory(id: MemoryEntryId): Promise<Result<void, StorageError>>;
+  appendMemoryDraft(input: AppendMemoryDraftInput): Promise<Result<MemoryDraft, StorageError>>;
+  listMemoryDrafts(orgId: OrgId): Promise<Result<readonly MemoryDraft[], StorageError>>;
+  promoteMemoryDraft(id: MemoryDraftId): Promise<Result<MemoryEntry, StorageError>>;
+
+  transaction<T>(fn: (tx: Storage) => Promise<Result<T, StorageError>>): Promise<Result<T, StorageError>>;
+}

@@ -1,0 +1,133 @@
+import type { Result } from 'neverthrow';
+import { z } from 'zod';
+import type { OrgId, RepoId, SessionId, WorkingCopyId, WorkspaceId } from '@zuno/shared';
+
+export type SandboxError =
+  | { readonly kind: 'not_provisioned'; readonly reason: string }
+  | { readonly kind: 'unhealthy'; readonly reason: string }
+  | { readonly kind: 'timeout'; readonly reason: string }
+  | { readonly kind: 'permission_denied'; readonly reason: string }
+  | { readonly kind: 'unavailable'; readonly reason: string };
+
+export type SnapshotId = string & { readonly __snapshot: true };
+
+export interface ProvisionWorkspaceInput {
+  readonly orgId: OrgId;
+  readonly repoId: RepoId;
+  readonly gitRemote: string;
+  readonly defaultBranch: string;
+}
+
+export interface CreateWorkingCopyInput {
+  readonly workspaceId: WorkspaceId;
+  readonly sessionId: SessionId;
+  readonly fromSnapshot?: SnapshotId;
+  readonly branchName: string;
+}
+
+export interface ProvisionedWorkspace {
+  readonly workspaceId: WorkspaceId;
+  readonly sandboxRef: string;
+  readonly baseSnapshot: SnapshotId;
+}
+
+export interface ProvisionedWorkingCopy {
+  readonly workingCopyId: WorkingCopyId;
+  readonly sandboxRef: string;
+}
+
+export const ReadInput = z.object({
+  path: z.string().min(1),
+  offset: z.number().int().nonnegative().optional(),
+  limit: z.number().int().positive().max(2000).optional(),
+});
+export type ReadInput = z.infer<typeof ReadInput>;
+
+export const ReadOutput = z.object({
+  path: z.string(),
+  content: z.string(),
+  truncated: z.boolean(),
+  totalLines: z.number().int().nonnegative(),
+});
+export type ReadOutput = z.infer<typeof ReadOutput>;
+
+export const WriteInput = z.object({
+  path: z.string().min(1),
+  content: z.string(),
+});
+export type WriteInput = z.infer<typeof WriteInput>;
+
+export const WriteOutput = z.object({ path: z.string(), bytesWritten: z.number().int().nonnegative() });
+export type WriteOutput = z.infer<typeof WriteOutput>;
+
+export const EditInput = z.object({
+  path: z.string().min(1),
+  oldString: z.string(),
+  newString: z.string(),
+  replaceAll: z.boolean().optional(),
+});
+export type EditInput = z.infer<typeof EditInput>;
+
+export const EditOutput = z.object({ path: z.string(), occurrencesReplaced: z.number().int().nonnegative() });
+export type EditOutput = z.infer<typeof EditOutput>;
+
+export const GlobInput = z.object({ pattern: z.string().min(1), cwd: z.string().optional() });
+export type GlobInput = z.infer<typeof GlobInput>;
+
+export const GlobOutput = z.object({ paths: z.array(z.string()) });
+export type GlobOutput = z.infer<typeof GlobOutput>;
+
+export const ExecInput = z.object({
+  command: z.string().min(1),
+  timeoutMs: z.number().int().positive().optional(),
+  env: z.record(z.string(), z.string()).optional(),
+});
+export type ExecInput = z.infer<typeof ExecInput>;
+
+export const ExecOutput = z.object({
+  stdout: z.string(),
+  stderr: z.string(),
+  exitCode: z.number().int(),
+  durationMs: z.number().int().nonnegative(),
+  truncated: z.boolean(),
+});
+export type ExecOutput = z.infer<typeof ExecOutput>;
+
+export const FetchInput = z.object({
+  url: z.string().url(),
+  method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']).optional(),
+  headers: z.record(z.string(), z.string()).optional(),
+  body: z.string().optional(),
+});
+export type FetchInput = z.infer<typeof FetchInput>;
+
+export const FetchOutput = z.object({
+  status: z.number().int(),
+  headers: z.record(z.string(), z.string()),
+  body: z.string(),
+  truncated: z.boolean(),
+});
+export type FetchOutput = z.infer<typeof FetchOutput>;
+
+export interface Sandbox {
+  provisionWorkspace(input: ProvisionWorkspaceInput): Promise<Result<ProvisionedWorkspace, SandboxError>>;
+  snapshot(workspaceId: WorkspaceId): Promise<Result<SnapshotId, SandboxError>>;
+  createWorkingCopy(input: CreateWorkingCopyInput): Promise<Result<ProvisionedWorkingCopy, SandboxError>>;
+  destroyWorkingCopy(id: WorkingCopyId): Promise<Result<void, SandboxError>>;
+  pauseWorkingCopy(id: WorkingCopyId): Promise<Result<void, SandboxError>>;
+  resumeWorkingCopy(id: WorkingCopyId): Promise<Result<void, SandboxError>>;
+
+  readFile(id: WorkingCopyId, input: ReadInput): Promise<Result<ReadOutput, SandboxError>>;
+  writeFile(id: WorkingCopyId, input: WriteInput): Promise<Result<WriteOutput, SandboxError>>;
+  editFile(id: WorkingCopyId, input: EditInput): Promise<Result<EditOutput, SandboxError>>;
+  glob(id: WorkingCopyId, input: GlobInput): Promise<Result<GlobOutput, SandboxError>>;
+
+  exec(id: WorkingCopyId, input: ExecInput, signal: AbortSignal): Promise<Result<ExecOutput, SandboxError>>;
+  fetchHttp(
+    id: WorkingCopyId,
+    input: FetchInput,
+    signal: AbortSignal,
+  ): Promise<Result<FetchOutput, SandboxError>>;
+
+  health(): Promise<Result<{ readonly ok: true } | { readonly ok: false; readonly reason: string }, SandboxError>>;
+}

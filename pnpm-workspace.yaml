@@ -1,0 +1,4 @@
+packages:
+  - "packages/*"
+  - "packages/tooling/*"
+  - "apps/*"
