@@ -24,6 +24,9 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
 
   return {
     async runTurn(_input: RunTurnInput): Promise<RunTurnOutput> {
+      // TODO(loop): catch stream-level errors from callModel here. M1 policy is
+      // "discard partial assistant message, retry turn from scratch" (Camp B).
+      // Streaming retry with replay is tracked at issues/followups/02.
       const budget = new Budget({
         iterationsUsed: 0,
         iterationLimit: 1000,

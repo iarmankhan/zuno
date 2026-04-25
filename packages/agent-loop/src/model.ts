@@ -1,3 +1,19 @@
+// Streaming retry semantics — M1 limitation.
+//
+// `callModel` wraps `streamText` construction in `retryWithBackoff`, but AI SDK
+// v4's `streamText` returns synchronously; the HTTP request is initiated lazily
+// during stream consumption. Errors that surface mid-stream (rate-limit,
+// overloaded, transient 5xx) therefore propagate to the caller — they are NOT
+// retried here. The agent loop's recovery is "discard the partial assistant
+// message, retry the turn from scratch" (Camp B + append-only messages handle
+// this correctly).
+//
+// `generateOnce` has full retry semantics because `generateText` is Promise-
+// based — retryable errors throw and `retryWithBackoff` catches them.
+//
+// Streaming retry with replay is tracked at issues/followups/02 for M2 if
+// dogfooding shows mid-stream errors are biting users.
+
 import { createAnthropic } from '@ai-sdk/anthropic';
 import {
   generateText,
