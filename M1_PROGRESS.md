@@ -41,3 +41,14 @@ Append-only log of M1 ticket completion as Claude Code executes `M1_PLAN.md` aut
 
 ---
 
+## #06 — storage tasks + heartbeat reaper
+
+- **SHAs:** c389bc9
+- **Status:** done
+- **Summary:** Tasks CRUD + setHeartbeat + reapStaleSessions on Postgres Storage. Reaper UPDATE atomically flips running sessions whose heartbeat is past threshold to `worker_lost` and returns the affected SessionIds; ignores already-terminal sessions. SessionState union gains `worker_lost` variant carrying lastHeartbeatAt. Conformance suite (`tasks-reaper.ts`, 7 specs) wired in. Total storage conformance: 33 specs.
+- **Flags for review:**
+  - SessionState gained `worker_lost` variant. Affects discriminated-union exhaustiveness in consumers; agent loop (#08) handles it there.
+  - Reaper SQL builds new state via `jsonb_build_object` with `to_char(heartbeat_at, ...)` for ISO 8601. Sub-ms precision not preserved.
+
+---
+
