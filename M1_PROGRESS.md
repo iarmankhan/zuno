@@ -52,3 +52,12 @@ Append-only log of M1 ticket completion as Claude Code executes `M1_PLAN.md` aut
 
 ---
 
+## #07 — agent-loop built-in tools
+
+- **SHAs:** 986a9e5
+- **Status:** done
+- **Summary:** Seven harness tools (read/write/edit/bash/fetch/glob/load_skill) replace the M1 stub in `packages/agent-loop/src/built-in-tools.ts`. Each delegates to injected Sandbox or SkillRepository, surfaces errors as `Result.err({ kind: 'tool_failed', ... })`, propagates AbortSignal where applicable. Adds `dispatchTool(tools, name, rawInput, ctx)` as the loop's typed entry point — validates input through the tool's Zod schema before invocation. 15-test suite using a hand-rolled mock Sandbox + mock SkillRepository.
+- **Flags for review:**
+  - load_skill uses a sentinel UUID (`00000000-0000-0000-0000-000000000000`) for service-account actors' SkillScope.userId. M3 multi-tenant work will replace with proper SA skill scoping.
+  - Dispatcher is in `built-in-tools.ts`, not `loop.ts` — keeps the agent loop file under its 500-LOC budget.
+
