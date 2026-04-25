@@ -29,3 +29,15 @@ Append-only log of M1 ticket completion as Claude Code executes `M1_PLAN.md` aut
 
 ---
 
+## #05 — storage events
+
+- **SHAs:** 0fa746a
+- **Status:** done
+- **Summary:** appendEvent / getEvents / subscribeEvents on Postgres Storage. Per-session monotonic sequence via INSERT...SELECT MAX+1 with retry-on-unique-violation. subscribeEvents is polling-only at 200ms; explicit AbortController in iterator's return() unblocks polling sleep on consumer break. Zod-validated AgentEvent at the boundary on read and write. Conformance suite (`conformance/events.ts`, 7 specs) wired into `runStorageConformance`. Total storage conformance: 26 specs.
+- **Flags for review:**
+  - Polling-only subscribeEvents (200ms). LISTEN/NOTIFY tracked in FOLLOW_UPS.md — initial LISTEN-based attempt had subscriber lifecycle issues across `pool.end()`. Polling is simpler, reliable, and well under "live UX" threshold.
+  - 50-concurrent-appends test passes with retry-on-conflict. ~50ms total. Replaces an advisory-lock approach (pg_advisory_xact_lock + hashtext) that misbehaved in autocommit mode.
+  - `event-mapper.ts` added to the consistent-type-assertions override (third file alongside `ids.ts` and `mappers.ts`). Same justification: bridge Zod-inferred bare strings and branded id types inside payload values.
+
+---
+
