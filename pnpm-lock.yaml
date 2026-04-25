@@ -291,6 +291,9 @@ importers:
       '@zuno/shared':
         specifier: workspace:*
         version: link:../shared
+      ai:
+        specifier: ^4.0.0
+        version: 4.3.19(react@19.2.5)(zod@3.25.76)
       neverthrow:
         specifier: ^8.1.0
         version: 8.2.0

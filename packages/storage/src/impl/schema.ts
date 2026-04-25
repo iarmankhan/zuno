@@ -27,10 +27,14 @@ export const messages = pgTable('messages', {
     .notNull()
     .references(() => agentSessions.id, { onDelete: 'cascade' }),
   role: text('role').notNull(),
-  content: jsonb('content').notNull(),
+  parts: jsonb('parts').notNull(),
+  attachments: jsonb('attachments'),
   tokenCountIn: integer('token_count_in'),
   tokenCountOut: integer('token_count_out'),
   createdAt: timestamp('created_at', { withTimezone: true })
+    .notNull()
+    .default(sql`now()`),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
     .notNull()
     .default(sql`now()`),
 });

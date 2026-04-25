@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import {
-  messageId,
   orgId,
   sessionId,
   serviceAccountId,
@@ -9,7 +8,14 @@ import {
   workingCopyId,
   workspaceId,
 } from '@zuno/shared';
-import type { Message, MessagePart, Session, SessionState } from '../interface/index.js';
+import type {
+  Attachment,
+  Message,
+  MessageRole,
+  Session,
+  SessionState,
+  UIMessagePart,
+} from '../interface/index.js';
 
 const SessionStateRowSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('pending') }),
@@ -75,35 +81,144 @@ export function rowToSession(row: unknown): Session {
   };
 }
 
-const MessagePartSchema = z.object({
-  type: z.enum(['text', 'image', 'tool_call', 'tool_result']),
-  content: z.unknown(),
-});
+// AI SDK UIMessagePart Zod schemas. The shape mirrors AI SDK 4.3.x's
+// UIMessage['parts'][number] discriminated union. We validate at the storage
+// boundary on read AND write so garbage parts never reach the agent loop or
+// the UI renderer. Schemas use `.passthrough()` to forward AI SDK fields we
+// don't model explicitly (forward compat across patch versions).
+const TextUIPartSchema = z
+  .object({ type: z.literal('text'), text: z.string() })
+  .passthrough();
 
-const MessageRoleSchema = z.enum(['system', 'user', 'assistant', 'tool']);
+const ReasoningDetailSchema = z.union([
+  z.object({ type: z.literal('text'), text: z.string(), signature: z.string().optional() }).passthrough(),
+  z.object({ type: z.literal('redacted'), data: z.string() }).passthrough(),
+]);
+
+const ReasoningUIPartSchema = z
+  .object({
+    type: z.literal('reasoning'),
+    reasoning: z.string(),
+    details: z.array(ReasoningDetailSchema).optional(),
+  })
+  .passthrough();
+
+const ToolInvocationSchema = z.discriminatedUnion('state', [
+  z
+    .object({
+      state: z.literal('partial-call'),
+      toolCallId: z.string(),
+      toolName: z.string(),
+      args: z.unknown(),
+      step: z.number().int().optional(),
+    })
+    .passthrough(),
+  z
+    .object({
+      state: z.literal('call'),
+      toolCallId: z.string(),
+      toolName: z.string(),
+      args: z.unknown(),
+      step: z.number().int().optional(),
+    })
+    .passthrough(),
+  z
+    .object({
+      state: z.literal('result'),
+      toolCallId: z.string(),
+      toolName: z.string(),
+      args: z.unknown(),
+      result: z.unknown(),
+      step: z.number().int().optional(),
+    })
+    .passthrough(),
+]);
+
+const ToolInvocationUIPartSchema = z
+  .object({ type: z.literal('tool-invocation'), toolInvocation: ToolInvocationSchema })
+  .passthrough();
+
+const SourceUIPartSchema = z
+  .object({
+    type: z.literal('source'),
+    source: z
+      .object({
+        sourceType: z.literal('url'),
+        id: z.string(),
+        url: z.string(),
+        title: z.string().optional(),
+        providerMetadata: z.unknown().optional(),
+      })
+      .passthrough(),
+  })
+  .passthrough();
+
+const FileUIPartSchema = z
+  .object({ type: z.literal('file'), mimeType: z.string(), data: z.string() })
+  .passthrough();
+
+const StepStartUIPartSchema = z.object({ type: z.literal('step-start') }).passthrough();
+
+const UIMessagePartSchema = z.discriminatedUnion('type', [
+  TextUIPartSchema,
+  ReasoningUIPartSchema,
+  ToolInvocationUIPartSchema,
+  SourceUIPartSchema,
+  FileUIPartSchema,
+  StepStartUIPartSchema,
+]);
+
+const AttachmentSchema = z
+  .object({
+    name: z.string().optional(),
+    contentType: z.string().optional(),
+    url: z.string(),
+  })
+  .passthrough();
+
+const MessageRoleSchema: z.ZodType<MessageRole> = z.enum(['system', 'user', 'assistant', 'data']);
 
 const MessageRowSchema = z.object({
   id: z.string().uuid(),
   session_id: z.string().uuid(),
   role: MessageRoleSchema,
-  content: z.array(MessagePartSchema),
+  parts: z.array(UIMessagePartSchema),
+  attachments: z.array(AttachmentSchema).nullable(),
   token_count_in: z.number().int().nullable(),
   token_count_out: z.number().int().nullable(),
   created_at: z.date(),
+  updated_at: z.date(),
 });
+
+function computeContent(parts: readonly UIMessagePart[]): string {
+  return parts
+    .filter((p): p is Extract<UIMessagePart, { type: 'text' }> => p.type === 'text')
+    .map((p) => p.text)
+    .join('');
+}
+
+export function parseUIMessageParts(raw: unknown): readonly UIMessagePart[] {
+  return z.array(UIMessagePartSchema).parse(raw) as readonly UIMessagePart[];
+}
+
+export function parseAttachments(raw: unknown): readonly Attachment[] {
+  return z.array(AttachmentSchema).parse(raw) as readonly Attachment[];
+}
 
 export function rowToMessage(row: unknown): Message {
   const parsed = MessageRowSchema.parse(row);
-  const parts: MessagePart[] = parsed.content.map((p) => ({ type: p.type, content: p.content }));
-  return {
-    id: messageId(parsed.id),
-    sessionId: sessionId(parsed.session_id),
+  const parts = parsed.parts as readonly UIMessagePart[];
+  const message: Message = {
+    id: parsed.id,
     role: parsed.role,
-    content: parts,
-    tokenCountIn: parsed.token_count_in,
-    tokenCountOut: parsed.token_count_out,
+    parts: [...parts],
+    content: computeContent(parts),
     createdAt: parsed.created_at,
+    ...(parsed.attachments !== null
+      ? { experimental_attachments: parsed.attachments as readonly Attachment[] as Attachment[] }
+      : {}),
   };
+  return message;
 }
 
 export function actorToRow(actor: Session['actor']): { actor_kind: 'user' | 'service_account'; actor_id: string } {

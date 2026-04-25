@@ -35,7 +35,11 @@ export default tseslint.config(
     },
   },
   {
-    files: ['packages/shared/src/ids.ts', 'packages/shared/src/errors.ts'],
+    files: [
+      'packages/shared/src/ids.ts',
+      'packages/shared/src/errors.ts',
+      'packages/storage/src/impl/mappers.ts',
+    ],
     rules: {
       '@typescript-eslint/consistent-type-assertions': 'off',
     },

@@ -1,4 +1,5 @@
 import type { Result } from 'neverthrow';
+import type { UIMessage } from 'ai';
 import type {
   Actor,
   AgentEvent,
@@ -15,6 +16,13 @@ import type {
   WorkingCopyId,
   WorkspaceId,
 } from '@zuno/shared';
+
+// Storage = render shape: messages are persisted in AI SDK UIMessage form so
+// useChat / AI Elements consume them with no converter at the read boundary.
+export type Message = UIMessage;
+export type MessageRole = UIMessage['role'];
+export type UIMessagePart = UIMessage['parts'][number];
+export type Attachment = NonNullable<UIMessage['experimental_attachments']>[number];
 
 export type StorageError =
   | { readonly kind: 'not_found'; readonly resource: string; readonly id: string }
@@ -55,25 +63,11 @@ export interface CreateSessionInput {
   readonly tokenBudgetUsd?: number;
 }
 
-export interface MessagePart {
-  readonly type: 'text' | 'image' | 'tool_call' | 'tool_result';
-  readonly content: unknown;
-}
-
-export interface Message {
-  readonly id: MessageId;
-  readonly sessionId: SessionId;
-  readonly role: 'system' | 'user' | 'assistant' | 'tool';
-  readonly content: readonly MessagePart[];
-  readonly tokenCountIn: number | null;
-  readonly tokenCountOut: number | null;
-  readonly createdAt: Date;
-}
-
 export interface AppendMessageInput {
   readonly sessionId: SessionId;
-  readonly role: Message['role'];
-  readonly content: readonly MessagePart[];
+  readonly role: MessageRole;
+  readonly parts: readonly UIMessagePart[];
+  readonly attachments?: readonly Attachment[];
   readonly tokenCountIn?: number;
   readonly tokenCountOut?: number;
 }
@@ -228,6 +222,7 @@ export interface Storage {
   reapStaleSessions(thresholdMs: number): Promise<Result<readonly SessionId[], StorageError>>;
 
   appendMessage(input: AppendMessageInput): Promise<Result<Message, StorageError>>;
+  updateMessageParts(messageId: MessageId, parts: readonly UIMessagePart[]): Promise<Result<void, StorageError>>;
   getMessages(sessionId: SessionId, opts?: ListOpts): Promise<Result<readonly Message[], StorageError>>;
 
   createTask(input: CreateTaskInput): Promise<Result<Task, StorageError>>;

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { err, ok } from 'neverthrow';
-import { orgId, sessionId, userId, type SessionId } from '@zuno/shared';
+import { messageId, orgId, sessionId, userId, type SessionId } from '@zuno/shared';
 import type { ConformanceFactory } from './index.js';
-import type { Session, Storage } from '../interface/index.js';
+import type { Session, Storage, UIMessagePart } from '../interface/index.js';
 
 const ORG = orgId('00000000-0000-7000-8000-000000000001');
 const USER = userId('00000000-0000-7000-8000-000000000002');
@@ -153,12 +153,12 @@ export function runSessionsMessagesConformance(factory: ConformanceFactory): voi
         const m1 = await storage.appendMessage({
           sessionId: created.value.id,
           role: 'user',
-          content: [{ type: 'text', content: 'hello' }],
+          parts: [{ type: 'text', text: 'hello' }],
         });
         const m2 = await storage.appendMessage({
           sessionId: created.value.id,
           role: 'assistant',
-          content: [{ type: 'text', content: 'hi back' }],
+          parts: [{ type: 'text', text: 'hi back' }],
           tokenCountIn: 5,
           tokenCountOut: 7,
         });
@@ -171,8 +171,8 @@ export function runSessionsMessagesConformance(factory: ConformanceFactory): voi
           expect(list.value.length).toBe(2);
           expect(list.value[0]?.role).toBe('user');
           expect(list.value[1]?.role).toBe('assistant');
-          expect(list.value[1]?.tokenCountIn).toBe(5);
-          expect(list.value[1]?.tokenCountOut).toBe(7);
+          // token_count_in/out are persisted columns but not surfaced on UIMessage;
+          // they are read via observability queries (M2+).
         }
       });
 
@@ -183,12 +183,155 @@ export function runSessionsMessagesConformance(factory: ConformanceFactory): voi
           await storage.appendMessage({
             sessionId: created.value.id,
             role: 'user',
-            content: [{ type: 'text', content: `msg ${String(i)}` }],
+            parts: [{ type: 'text', text: `msg ${String(i)}` }],
           });
         }
         const list = await storage.getMessages(created.value.id, { limit: 3 });
         expect(list.isOk()).toBe(true);
         if (list.isOk()) expect(list.value.length).toBe(3);
+      });
+    });
+
+    describe('UIMessage roundtrip', () => {
+      it('roundtrips a message with text + reasoning + tool-invocation parts', async () => {
+        const created = await storage.createSession({ orgId: ORG, actor: { kind: 'user', userId: USER } });
+        if (!created.isOk()) throw new Error('precondition');
+
+        const inputParts: readonly UIMessagePart[] = [
+          { type: 'text', text: 'I will look that up.' },
+          { type: 'reasoning', reasoning: 'The user asked about X; I should check the docs first.', details: [] },
+          {
+            type: 'tool-invocation',
+            toolInvocation: {
+              state: 'call',
+              toolCallId: 'call_abc',
+              toolName: 'search_docs',
+              args: { query: 'X' },
+            },
+          },
+        ];
+
+        const appended = await storage.appendMessage({
+          sessionId: created.value.id,
+          role: 'assistant',
+          parts: inputParts,
+        });
+        expect(appended.isOk()).toBe(true);
+
+        const list = await storage.getMessages(created.value.id);
+        expect(list.isOk()).toBe(true);
+        if (list.isOk()) {
+          const msg = list.value[0];
+          expect(msg?.parts).toEqual(inputParts);
+          expect(msg?.role).toBe('assistant');
+        }
+      });
+
+      it('roundtrips file and source parts', async () => {
+        const created = await storage.createSession({ orgId: ORG, actor: { kind: 'user', userId: USER } });
+        if (!created.isOk()) throw new Error('precondition');
+
+        const inputParts: readonly UIMessagePart[] = [
+          { type: 'file', mimeType: 'image/png', data: 'iVBORw0KGgo=' },
+          {
+            type: 'source',
+            source: { sourceType: 'url', id: 'src-1', url: 'https://example.com/a', title: 'Example' },
+          },
+        ];
+
+        const appended = await storage.appendMessage({
+          sessionId: created.value.id,
+          role: 'user',
+          parts: inputParts,
+        });
+        expect(appended.isOk()).toBe(true);
+
+        const list = await storage.getMessages(created.value.id);
+        if (list.isOk()) {
+          expect(list.value[0]?.parts).toEqual(inputParts);
+        }
+      });
+
+      it('roundtrips experimental_attachments', async () => {
+        const created = await storage.createSession({ orgId: ORG, actor: { kind: 'user', userId: USER } });
+        if (!created.isOk()) throw new Error('precondition');
+
+        const appended = await storage.appendMessage({
+          sessionId: created.value.id,
+          role: 'user',
+          parts: [{ type: 'text', text: 'see attached' }],
+          attachments: [{ name: 'screenshot.png', contentType: 'image/png', url: 'blob:abc' }],
+        });
+        expect(appended.isOk()).toBe(true);
+
+        const list = await storage.getMessages(created.value.id);
+        if (list.isOk()) {
+          expect(list.value[0]?.experimental_attachments).toEqual([
+            { name: 'screenshot.png', contentType: 'image/png', url: 'blob:abc' },
+          ]);
+        }
+      });
+    });
+
+    describe('updateMessageParts', () => {
+      it("transitions a tool-invocation from 'call' to 'result' in place, preserving siblings", async () => {
+        const created = await storage.createSession({ orgId: ORG, actor: { kind: 'user', userId: USER } });
+        if (!created.isOk()) throw new Error('precondition');
+
+        const callParts: readonly UIMessagePart[] = [
+          { type: 'text', text: 'Let me check.' },
+          {
+            type: 'tool-invocation',
+            toolInvocation: {
+              state: 'call',
+              toolCallId: 'call_xyz',
+              toolName: 'search_docs',
+              args: { query: 'rate limit' },
+            },
+          },
+        ];
+        const appended = await storage.appendMessage({
+          sessionId: created.value.id,
+          role: 'assistant',
+          parts: callParts,
+        });
+        if (!appended.isOk()) throw new Error('precondition');
+        const messageRowId = messageId(appended.value.id);
+
+        // small delay so updated_at > created_at observably
+        await new Promise((r) => setTimeout(r, 10));
+
+        const resultParts: readonly UIMessagePart[] = [
+          { type: 'text', text: 'Let me check.' },
+          {
+            type: 'tool-invocation',
+            toolInvocation: {
+              state: 'result',
+              toolCallId: 'call_xyz',
+              toolName: 'search_docs',
+              args: { query: 'rate limit' },
+              result: { hits: [{ doc: 'rate-limits.md' }] },
+            },
+          },
+        ];
+        const updated = await storage.updateMessageParts(messageRowId, resultParts);
+        expect(updated.isOk()).toBe(true);
+
+        const list = await storage.getMessages(created.value.id);
+        if (list.isOk()) {
+          const msg = list.value[0];
+          expect(msg?.parts).toEqual(resultParts);
+          expect(msg?.parts[0]).toEqual({ type: 'text', text: 'Let me check.' });
+        }
+      });
+
+      it('returns not_found for unknown message id', async () => {
+        const result = await storage.updateMessageParts(
+          messageId('00000000-0000-7000-8000-deadbeef0000'),
+          [{ type: 'text', text: 'irrelevant' }],
+        );
+        expect(result.isErr()).toBe(true);
+        if (result.isErr()) expect(result.error.kind).toBe('not_found');
       });
     });
 
@@ -200,7 +343,7 @@ export function runSessionsMessagesConformance(factory: ConformanceFactory): voi
           const msg = await tx.appendMessage({
             sessionId: session.value.id,
             role: 'user',
-            content: [{ type: 'text', content: 'inside tx' }],
+            parts: [{ type: 'text', text: 'inside tx' }],
           });
           if (!msg.isOk()) return err(msg.error);
           return ok(session.value);

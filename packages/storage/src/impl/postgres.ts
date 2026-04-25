@@ -1,6 +1,6 @@
 import { Pool, type PoolClient } from 'pg';
 import { err, ok, type Result } from 'neverthrow';
-import { newId, type SessionId, type UserId } from '@zuno/shared';
+import { newId, type MessageId, type SessionId, type UserId } from '@zuno/shared';
 import type {
   AppendMessageInput,
   CreateSessionInput,
@@ -10,8 +10,16 @@ import type {
   SessionState,
   Storage,
   StorageError,
+  UIMessagePart,
 } from '../interface/index.js';
-import { actorToRow, rowToMessage, rowToSession, sessionStateToJson } from './mappers.js';
+import {
+  actorToRow,
+  parseAttachments,
+  parseUIMessageParts,
+  rowToMessage,
+  rowToSession,
+  sessionStateToJson,
+} from './mappers.js';
 
 export interface PostgresStorageConfig {
   readonly connectionString: string;
@@ -156,17 +164,25 @@ function makeStorage(executor: Executor): Storage {
 
     async appendMessage(input: AppendMessageInput): Promise<Result<Message, StorageError>> {
       const id = newId();
+      // Boundary validation: bad parts must not reach the DB.
+      try {
+        parseUIMessageParts(input.parts);
+        if (input.attachments !== undefined) parseAttachments(input.attachments);
+      } catch (e) {
+        return err({ kind: 'invariant_violation', reason: e instanceof Error ? e.message : String(e) });
+      }
       try {
         const result = await exec(
           executor,
-          `INSERT INTO messages (id, session_id, role, content, token_count_in, token_count_out)
-           VALUES ($1, $2, $3, $4::jsonb, $5, $6)
+          `INSERT INTO messages (id, session_id, role, parts, attachments, token_count_in, token_count_out)
+           VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7)
            RETURNING *`,
           [
             id,
             input.sessionId,
             input.role,
-            JSON.stringify(input.content),
+            JSON.stringify(input.parts),
+            input.attachments !== undefined ? JSON.stringify(input.attachments) : null,
             input.tokenCountIn ?? null,
             input.tokenCountOut ?? null,
           ],
@@ -174,6 +190,34 @@ function makeStorage(executor: Executor): Storage {
         const row = result.rows[0];
         if (row === undefined) return err({ kind: 'invariant_violation', reason: 'INSERT returned no row' });
         return ok(rowToMessage(row));
+      } catch (e) {
+        return err(unavailable(e));
+      }
+    },
+
+    async updateMessageParts(
+      id: MessageId,
+      parts: readonly UIMessagePart[],
+    ): Promise<Result<void, StorageError>> {
+      try {
+        parseUIMessageParts(parts);
+      } catch (e) {
+        return err({ kind: 'invariant_violation', reason: e instanceof Error ? e.message : String(e) });
+      }
+      try {
+        const result = await exec(
+          executor,
+          `UPDATE messages
+             SET parts = $1::jsonb,
+                 updated_at = now()
+           WHERE id = $2
+           RETURNING id`,
+          [JSON.stringify(parts), id],
+        );
+        if (result.rows.length === 0) {
+          return err({ kind: 'not_found', resource: 'message', id });
+        }
+        return ok(undefined);
       } catch (e) {
         return err(unavailable(e));
       }
