@@ -61,3 +61,14 @@ Append-only log of M1 ticket completion as Claude Code executes `M1_PLAN.md` aut
   - load_skill uses a sentinel UUID (`00000000-0000-0000-0000-000000000000`) for service-account actors' SkillScope.userId. M3 multi-tenant work will replace with proper SA skill scoping.
   - Dispatcher is in `built-in-tools.ts`, not `loop.ts` — keeps the agent loop file under its 500-LOC budget.
 
+---
+
+## #11 — auth M1 stub
+
+- **SHAs:** 9005e1e
+- **Status:** done
+- **Summary:** `@zuno/auth` real implementation replaces the stub. `authenticate(token, { devBypass: true })` returns a hardcoded Identity (DEV_USER_ID + DEV_ORG_ID, role `org_admin`) for any non-empty token. `authorize` returns `ok({ allow: true, reason: 'M1 dev mode' })` always. `canAccessRepo` returns `ok(true)`. `verifyInternalToken(presented, config)` does constant-time compare for the cron tick / webhook path and returns a service-account identity on match. 9 unit tests.
+- **Flags for review:**
+  - All access checks pass through unconditionally in M1 dev mode. Real Better Auth (organization, sso, api-key plugins) + GitHub App permission delegation are M2.
+  - Exported AuthConfig shape unchanged across the M2 swap; consumers won't need to update call sites.
+
