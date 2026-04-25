@@ -18,7 +18,7 @@ export interface AgentLoop {
 }
 
 export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
-  const builtins = createBuiltinTools(deps.sandbox);
+  const builtins = createBuiltinTools(deps.sandbox, deps.skills);
   void builtins;
   void decideCompaction;
 
