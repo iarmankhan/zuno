@@ -1,0 +1,186 @@
+import { Hono, type Context } from 'hono';
+import { stream } from 'hono/streaming';
+import { z } from 'zod';
+import { authenticate, verifyInternalToken, type Identity } from '@zuno/auth';
+import {
+  eventSequence,
+  orgId,
+  sessionId as brandSessionId,
+  userId,
+} from '@zuno/shared';
+import type { Storage } from '@zuno/storage/interface';
+
+const CreateRunRequest = z.object({
+  prompt: z.string().min(1),
+  iterationBudget: z.number().int().positive().max(5000).optional(),
+});
+
+const PostMessageRequest = z.object({ content: z.string().min(1) });
+
+interface AuthCfg {
+  readonly devBypass: boolean;
+  readonly internalToken: string;
+}
+
+declare module 'hono' {
+  interface ContextVariableMap {
+    identity: Identity;
+  }
+}
+
+async function requireAuth(c: Context, authCfg: AuthCfg): Promise<Identity | Response> {
+  const header = c.req.header('authorization');
+  const internal = c.req.header('x-zuno-internal-token');
+  if (typeof internal === 'string' && internal.length > 0) {
+    const r = verifyInternalToken(internal, { internalToken: authCfg.internalToken });
+    if (r.isOk()) return r.value;
+    return c.json({ error: r.error.kind, reason: 'reason' in r.error ? r.error.reason : '' }, 401);
+  }
+  if (typeof header !== 'string' || !header.startsWith('Bearer ')) {
+    return c.json({ error: 'invalid_token', reason: 'missing Bearer token' }, 401);
+  }
+  const token = header.slice('Bearer '.length);
+  const r = await authenticate(token, { devBypass: authCfg.devBypass });
+  if (r.isOk()) return r.value;
+  return c.json({ error: r.error.kind, reason: 'reason' in r.error ? r.error.reason : '' }, 401);
+}
+
+export interface RouteDeps {
+  readonly storage: Storage;
+  readonly authCfg: AuthCfg;
+}
+
+export function buildRoutes(deps: RouteDeps): Hono {
+  const app = new Hono();
+
+  app.get('/healthz', (c) => c.json({ ok: true }));
+
+  app.post('/agent/runs', async (c) => {
+    const auth = await requireAuth(c, deps.authCfg);
+    if (auth instanceof Response) return auth;
+    if (auth.kind !== 'user') return c.json({ error: 'forbidden', reason: 'create requires user actor' }, 403);
+
+    const body: unknown = await c.req.json().catch(() => null);
+    const parsed = CreateRunRequest.safeParse(body);
+    if (!parsed.success) {
+      return c.json(
+        { error: 'invalid_input', reason: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') },
+        400,
+      );
+    }
+
+    const created = await deps.storage.createSession({
+      orgId: auth.orgId,
+      actor: { kind: 'user', userId: auth.userId },
+      ...(parsed.data.iterationBudget !== undefined ? { iterationBudget: parsed.data.iterationBudget } : {}),
+    });
+    if (!created.isOk()) return c.json({ error: 'storage_failed', reason: JSON.stringify(created.error) }, 500);
+
+    const session = created.value;
+    const appended = await deps.storage.appendMessage({
+      sessionId: session.id,
+      role: 'user',
+      parts: [{ type: 'text', text: parsed.data.prompt }],
+    });
+    if (!appended.isOk()) return c.json({ error: 'storage_failed', reason: JSON.stringify(appended.error) }, 500);
+
+    await deps.storage.updateSessionState(session.id, { kind: 'running' });
+
+    const baseUrl = new URL(c.req.url);
+    const runUrl = `${baseUrl.origin}/agent/runs/${session.id}`;
+    const eventsUrl = `${baseUrl.origin}/agent/runs/${session.id}/events`;
+    return c.json({ sessionId: session.id, runUrl, eventsUrl });
+  });
+
+  app.get('/agent/runs/:id', async (c) => {
+    const auth = await requireAuth(c, deps.authCfg);
+    if (auth instanceof Response) return auth;
+    const sid = brandSessionId(c.req.param('id'));
+    const sess = await deps.storage.getSession(sid);
+    if (!sess.isOk()) return c.json({ error: 'not_found' }, 404);
+    const msgs = await deps.storage.getMessages(sid);
+    return c.json({
+      session: {
+        id: sess.value.id,
+        state: sess.value.state,
+        startedAt: sess.value.startedAt,
+        endedAt: sess.value.endedAt,
+        endReason: sess.value.endReason,
+      },
+      messages: msgs.isOk() ? msgs.value : [],
+    });
+  });
+
+  app.get('/agent/runs/:id/events', async (c) => {
+    const auth = await requireAuth(c, deps.authCfg);
+    if (auth instanceof Response) return auth;
+    const sid = brandSessionId(c.req.param('id'));
+    const afterRaw = c.req.query('after');
+    const after =
+      afterRaw !== undefined && afterRaw.length > 0
+        ? eventSequence(Number.parseInt(afterRaw, 10))
+        : undefined;
+
+    return stream(c, async (s) => {
+      c.header('Content-Type', 'text/event-stream');
+      c.header('Cache-Control', 'no-cache');
+      c.header('Connection', 'keep-alive');
+      const iter = deps.storage.subscribeEvents(sid, after);
+      for await (const row of iter) {
+        const lines = [
+          `id: ${String(row.sequence)}`,
+          `event: ${row.event.kind}`,
+          `data: ${JSON.stringify(row.event.payload)}`,
+          '',
+          '',
+        ].join('\n');
+        await s.write(lines);
+      }
+    });
+  });
+
+  app.post('/agent/runs/:id/messages', async (c) => {
+    const auth = await requireAuth(c, deps.authCfg);
+    if (auth instanceof Response) return auth;
+    const sid = brandSessionId(c.req.param('id'));
+    const body: unknown = await c.req.json().catch(() => null);
+    const parsed = PostMessageRequest.safeParse(body);
+    if (!parsed.success) {
+      return c.json(
+        { error: 'invalid_input', reason: parsed.error.issues.map((i) => i.message).join('; ') },
+        400,
+      );
+    }
+    const appended = await deps.storage.appendMessage({
+      sessionId: sid,
+      role: 'user',
+      parts: [{ type: 'text', text: parsed.data.content }],
+    });
+    if (!appended.isOk()) return c.json({ error: 'storage_failed', reason: JSON.stringify(appended.error) }, 500);
+    await deps.storage.updateSessionState(sid, { kind: 'running' });
+    return c.json({ messageId: appended.value.id });
+  });
+
+  app.post('/agent/runs/:id/cancel', async (c) => {
+    const auth = await requireAuth(c, deps.authCfg);
+    if (auth instanceof Response) return auth;
+    const sid = brandSessionId(c.req.param('id'));
+    const r = await deps.storage.updateSessionState(sid, { kind: 'failed', reason: 'cancelled_by_user' });
+    if (!r.isOk()) return c.json({ error: 'storage_failed', reason: JSON.stringify(r.error) }, 500);
+    return c.json({ ok: true });
+  });
+
+  app.post('/internal/cron/tick', async (c) => {
+    const internal = c.req.header('x-zuno-internal-token');
+    const r = verifyInternalToken(internal ?? null, { internalToken: deps.authCfg.internalToken });
+    if (!r.isOk()) return c.json({ error: r.error.kind }, 401);
+    return c.json({ ok: true, message: 'cron tick — schedule polling lands in M2' });
+  });
+
+  // Helpers used by tests so they can construct typed branded ids without
+  // duplicating the helper imports in test files.
+  void orgId;
+  void userId;
+
+  return app;
+}

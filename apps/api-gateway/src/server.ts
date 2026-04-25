@@ -1,16 +1,29 @@
 import { serve } from '@hono/node-server';
-import { Hono } from 'hono';
-import { loadEnv } from './env.js';
 import { compose } from './compose.js';
+import { loadEnv } from './env.js';
+import { buildRoutes } from './routes.js';
+import { startWorker } from './worker.js';
 
 const env = loadEnv();
 const composed = compose(env);
-void composed;
-
-const app = new Hono();
-
-app.get('/health', (c) => c.json({ ok: true }));
+const app = buildRoutes({ storage: composed.storage, authCfg: composed.authConfig });
+const worker = startWorker(composed.storage, composed.agentLoop);
 
 const port = env.PORT;
-serve({ fetch: app.fetch, port });
+const server = serve({ fetch: app.fetch, port });
 console.warn(`zuno api-gateway listening on :${String(port)}`);
+
+const shutdown = async (sig: string): Promise<void> => {
+  console.warn(`zuno api-gateway received ${sig}; shutting down…`);
+  await worker.stop();
+  server.close();
+  await composed.storage.close();
+  process.exit(0);
+};
+
+process.on('SIGINT', () => {
+  void shutdown('SIGINT');
+});
+process.on('SIGTERM', () => {
+  void shutdown('SIGTERM');
+});

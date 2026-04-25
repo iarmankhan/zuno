@@ -13,6 +13,7 @@ const EnvSchema = z.object({
   SANDBOX_KIND: z.enum(['local-docker']).default('local-docker'),
   SANDBOX_BASE_IMAGE: z.string().default('ghcr.io/zuno/sandbox-base:latest'),
   CRON_INTERNAL_TOKEN: z.string().min(1),
+  ZUNO_DEV_AUTH_BYPASS: z.string().optional(),
   PORT: z.coerce.number().int().positive().default(8080),
 });
 
