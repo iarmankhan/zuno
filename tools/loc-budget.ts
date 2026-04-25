@@ -20,9 +20,10 @@ function countLines(filePath: string): number {
 }
 
 function listFiles(dir: string): readonly string[] {
-  const out = execSync(`find "${dir}" -type f -name "*.ts" -not -path "*/node_modules/*" -not -path "*/dist/*"`, {
-    encoding: 'utf8',
-  });
+  const out = execSync(
+    `find "${dir}" -type f -name "*.ts" -not -name "*.test.ts" -not -path "*/node_modules/*" -not -path "*/dist/*"`,
+    { encoding: 'utf8' },
+  );
   return out.trim().split('\n').filter(Boolean);
 }
 
