@@ -55,7 +55,7 @@ zuno/
 │   ├── memory-mem0/             # @zuno/memory-mem0 — optional plugin (M3+)
 │   ├── memory-honcho/           # @zuno/memory-honcho — optional plugin (M3+)
 │   ├── skills/                  # @zuno/skills — SkillRepository interface + fs impl + frontmatter parser
-│   ├── auth/                    # @zuno/auth — concrete module: Better Auth + GitHub App + service-account perms (no plugin interface)
+│   ├── auth/                    # @zuno/auth — concrete module: Better Auth + service-account perms (no plugin interface; no repo concepts)
 │   ├── observability/           # @zuno/observability — concrete module: Langfuse wrappers (no plugin interface)
 │   ├── chat-bot-glue/           # @zuno/chat-bot-glue — Storage event subscriber → Chat SDK Thread mapping
 │   ├── sdk/                     # @zuno/sdk — public TS SDK for embedding
@@ -371,7 +371,7 @@ These ship as packages but expose direct typed APIs — no constructor injection
 Composes:
 
 - **Better Auth** (MIT, in-process with Hono) with the `organization`, `sso`, and `api-key` plugins.
-- **GitHub App client** for repo-permission delegation. `canAccessRepo(actor, repoId, permission)` queries the App with a 60s in-memory cache.
+- ~~GitHub App client for repo-permission delegation.~~ **Removed during M2.** The harness does not enforce repo permissions; the git host does (the clone either succeeds or fails on auth). Credentials needed for clone flow into the sandbox via the generic `org_secrets` mechanism (#47). `canAccessRepo` is deleted from `@zuno/auth`.
 - **Service-account permission resolver** over `service_accounts` and `service_account_permissions` tables.
 
 Exports concrete functions, not an interface:
@@ -379,7 +379,9 @@ Exports concrete functions, not an interface:
 ```typescript
 export function authenticate(token: string): Promise<Result<Identity, AuthError>>;
 export function authorize(input: AuthorizeInput): Promise<Result<AuthorizeDecision, AuthError>>;
-export function canAccessRepo(actor: Actor, repoId: RepoId, permission: RepoPermission): Promise<Result<boolean, AuthError>>;
+// canAccessRepo was deleted during M2 walk-back. Repo access is the git host's responsibility,
+// enforced at clone/push time via env-injected credentials (see #47 and `@zuno/storage`'s
+// org_secrets methods). The harness does not know what repos are.
 export function createServiceAccount(input: CreateServiceAccountInput): Promise<Result<ServiceAccount, AuthError>>;
 export function rotateServiceAccountKey(id: ServiceAccountId): Promise<Result<{ apiKey: string }, AuthError>>;
 ```
@@ -1056,7 +1058,7 @@ Each milestone has explicit scope (in/out), definition-of-done, and a trigger co
 - **Sub-agents:** `delegate_task` tool with full Hermes guardrails — depth=1, concurrency=3, fresh context, blocked tools, `{status, artifact_path, one_line_note}` return contract. Yielding pattern: parent worker releases on `delegate_task`; re-enqueues when children terminal.
 - **`dispatch-plan` skill** ships here, paired with `delegate_task`. (Cut from M1 — the planning-only-no-fan-out version was a half-feature.)
 - **Sandbox vendor:** `@zuno/sandbox-daytona` OR `@zuno/sandbox-sprites` chosen here (pick one in M1 by running a 2-day PoC of each). Per-`(org, repo)` warm base + per-session snapshot.
-- **GitHub App:** installation flow, 1-hour token TTL, proactive 50-min refresh, bot-identity commits. `canAccessRepo` in `@zuno/auth` delegated to GitHub App with 60s cache.
+- **No GitHub App as a platform integration.** Cloning, pushing, and bot-identity commits are `bash` operations the agent runs. Credentials flow into the sandbox container as env vars, sourced from a generic per-org `org_secrets` store (#47). Same mechanism handles GitHub PATs, GitLab tokens, Bitbucket app passwords, npm registry tokens, AWS keys — anything the agent's `bash` calls need. The `@zuno/auth.canAccessRepo` function is deleted; permission enforcement is the git host's job. If a customer wants short-lived GitHub-App-minted tokens specifically, they ship a customer-side skill that uses bash + curl + jwt to mint them — the platform doesn't know GitHub exists.
 - **Auth (full Better Auth, multi-tenant):** organization plugin, **OIDC-only sso plugin** (SAML/SCIM customers federate via Authentik or Zitadel — same Better Auth code path, customer-side IdP), api-key plugin (service accounts). Real `users`, `organizations`, `members` tables.
 - **Memory Layer 1 (user prefs):** Hermes-pattern frozen-snapshot at session start, char-bounded, `memory` tool with `add | replace | remove | read | target=user|org`. Threat scanning.
 - **Memory Layer 2a (org curated):** admin-written entries, always-loaded.
@@ -1075,7 +1077,7 @@ Each milestone has explicit scope (in/out), definition-of-done, and a trigger co
   
   Configuration: `MODEL_PROVIDER=anthropic|anthropic-vertex|gemini-vertex|openai` + provider-specific creds (each documented in `docs/integrations/`). Compile-time selection per deployment; multi-provider routing per-task is still M3+. Vercel AI Gateway as a unified-provider front-end is also M3+ — once we have routing, it becomes the obvious place to plug it in.
 - **Deployment guides — `docs/deploy/`** with one `.md` per target: `vercel.md`, `cloudflare.md`, `aws.md`, `self-host.md`. Each covers: required env vars, infra dependencies (Postgres, sandbox vendor, Langfuse), wiring/secrets, gotchas (e.g., Cloudflare Workers' lack of long-running workers means the cron has to come from Cron Triggers; serverless deployments need the agent loop's yielding pattern, etc.). These earn their place because the open-source positioning is hollow without them.
-- **Third-party setup guides — `docs/integrations/`** with one `.md` per integration: `anthropic.md`, `anthropic-vertex.md`, `gemini-vertex.md`, `openai.md`, `daytona.md` (or sprites), `github-app.md`, `better-auth.md`, `slack.md`, `langfuse.md`. Each covers: account creation, env vars, scopes/permissions, common errors. Rule: any new third-party we adopt at any milestone gets a setup doc as part of that milestone, not as cleanup later.
+- **Third-party setup guides — `docs/integrations/`** with one `.md` per integration: `anthropic.md`, `anthropic-vertex.md`, `gemini-vertex.md`, `openai.md`, `daytona.md`, `better-auth.md`, `slack.md`, `langfuse.md`, `secrets.md` (covers the generic org-secrets mechanism + how to set GH_TOKEN / GIT_AUTHOR_EMAIL / etc. for private-repo work). Each covers: account creation, env vars, scopes/permissions, common errors. Rule: any new third-party we adopt at any milestone gets a setup doc as part of that milestone, not as cleanup later. (The GitHub-App-specific guide that was previously planned is removed: GitHub App is no longer a platform integration; the secrets guide covers the generic credential model.)
 - **BAA confirmed** for every third-party in the request path: Anthropic (or Vertex), sandbox vendor, AWS infra. Documented in `docs/COMPLIANCE.md`.
 
 **Out of scope:**
@@ -1245,10 +1247,9 @@ zuno/
 │   ├── auth/                          # concrete module (no interface dir)
 │   │   ├── package.json
 │   │   └── src/
-│   │       ├── index.ts               # public functions: authenticate, authorize, canAccessRepo, ...
+│   │       ├── index.ts               # public functions: authenticate, authorize, ...
 │   │       ├── better-auth.ts         # Better Auth wiring
-│   │       ├── github-app.ts          # GitHub App client + cache
-│   │       └── service-accounts.ts
+│   │       └── service-accounts.ts    # (no github-app.ts; harness doesn't know repos)
 │   ├── observability/                 # concrete module (no interface dir)
 │   │   ├── package.json
 │   │   └── src/index.ts              # Langfuse instrumentation helpers

@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   newId,
   orgId,
-  repoId,
   sessionId as brandSessionId,
   userId,
   workingCopyId,
@@ -14,8 +13,6 @@ const ORG_A = orgId('00000000-0000-7000-8000-000000000001');
 const ORG_B = orgId('00000000-0000-7000-8000-000000000002');
 const USER_A = userId('00000000-0000-7000-8000-000000000010');
 const USER_B = userId('00000000-0000-7000-8000-000000000011');
-const REPO_A = repoId('00000000-0000-7000-8000-000000000020');
-const REPO_B = repoId('00000000-0000-7000-8000-000000000021');
 
 export function runWorkspacesMemoryConformance(factory: ConformanceFactory): void {
   describe('Storage conformance: workspaces + memory', () => {
@@ -44,25 +41,24 @@ export function runWorkspacesMemoryConformance(factory: ConformanceFactory): voi
     it('1. upsertWorkspace inserts a new row, returns Workspace', async () => {
       const r = await storage.upsertWorkspace({
         orgId: ORG_A,
-        repoId: REPO_A,
         sandboxKind: 'local-docker',
-        sandboxRef: 'zuno-base:org-a:repo-a',
+        sandboxRef: 'zuno-base:org-a',
         baseSnapshot: 'sha256:abc123',
         status: 'ready',
       });
       expect(r.isOk()).toBe(true);
       if (r.isOk()) {
         expect(r.value.orgId).toBe(ORG_A);
-        expect(r.value.repoId).toBe(REPO_A);
+        expect(r.value.repoId).toBeNull();
+        expect(r.value.sandboxKind).toBe('local-docker');
         expect(r.value.status).toBe('ready');
         expect(r.value.baseSnapshot).toBe('sha256:abc123');
       }
     });
 
-    it('2. upsertWorkspace is idempotent on (org, repo); updates fields on conflict', async () => {
+    it('2. upsertWorkspace is idempotent on (org, sandboxKind); updates fields on conflict', async () => {
       const a = await storage.upsertWorkspace({
         orgId: ORG_A,
-        repoId: REPO_A,
         sandboxKind: 'local-docker',
         sandboxRef: 'zuno-base:v1',
         status: 'warming',
@@ -72,7 +68,6 @@ export function runWorkspacesMemoryConformance(factory: ConformanceFactory): voi
 
       const b = await storage.upsertWorkspace({
         orgId: ORG_A,
-        repoId: REPO_A,
         sandboxKind: 'local-docker',
         sandboxRef: 'zuno-base:v2',
         baseSnapshot: 'sha256:new',
@@ -85,24 +80,33 @@ export function runWorkspacesMemoryConformance(factory: ConformanceFactory): voi
         expect(b.value.baseSnapshot).toBe('sha256:new');
         expect(b.value.status).toBe('ready');
       }
+
+      // Different sandbox_kind = different row (separate per-vendor record).
+      const c = await storage.upsertWorkspace({
+        orgId: ORG_A,
+        sandboxKind: 'daytona',
+        sandboxRef: 'daytona-ref',
+        status: 'ready',
+      });
+      if (c.isOk()) expect(c.value.id).not.toBe(firstId);
     });
 
     it('3. getWorkspace returns null on miss; existing row on hit', async () => {
-      const miss = await storage.getWorkspace(ORG_A, REPO_B);
+      const miss = await storage.getWorkspace(ORG_A, 'local-docker');
       expect(miss.isOk()).toBe(true);
       if (miss.isOk()) expect(miss.value).toBeNull();
 
       await storage.upsertWorkspace({
         orgId: ORG_A,
-        repoId: REPO_B,
         sandboxKind: 'local-docker',
         sandboxRef: 'ref',
         status: 'ready',
       });
 
-      const hit = await storage.getWorkspace(ORG_A, REPO_B);
+      const hit = await storage.getWorkspace(ORG_A, 'local-docker');
       if (hit.isOk() && hit.value !== null) {
-        expect(hit.value.repoId).toBe(REPO_B);
+        expect(hit.value.sandboxKind).toBe('local-docker');
+        expect(hit.value.repoId).toBeNull();
       } else {
         throw new Error('expected hit');
       }
@@ -111,7 +115,6 @@ export function runWorkspacesMemoryConformance(factory: ConformanceFactory): voi
     it('4. createWorkingCopy + destroyWorkingCopy lifecycle', async () => {
       const ws = await storage.upsertWorkspace({
         orgId: ORG_A,
-        repoId: REPO_A,
         sandboxKind: 'local-docker',
         sandboxRef: 'ref',
         status: 'ready',
@@ -143,7 +146,6 @@ export function runWorkspacesMemoryConformance(factory: ConformanceFactory): voi
     it('6. multiple working copies per workspace + per-session lookup pattern', async () => {
       const ws = await storage.upsertWorkspace({
         orgId: ORG_A,
-        repoId: REPO_A,
         sandboxKind: 'local-docker',
         sandboxRef: 'ref',
         status: 'ready',

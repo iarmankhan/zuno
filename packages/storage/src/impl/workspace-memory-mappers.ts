@@ -25,7 +25,8 @@ const DraftStatusSchema = z.enum(['pending', 'approved', 'rejected']);
 const WorkspaceRowSchema = z.object({
   id: z.string().uuid(),
   org_id: z.string().uuid(),
-  repo_id: z.string().uuid(),
+  // repo_id is nullable since the M2 walk-back; new rows leave it null.
+  repo_id: z.string().uuid().nullable(),
   sandbox_kind: z.string(),
   sandbox_ref: z.string(),
   base_snapshot: z.string().nullable(),
@@ -39,7 +40,7 @@ export function rowToWorkspace(row: unknown): Workspace {
   return {
     id: workspaceId(r.id),
     orgId: orgId(r.org_id),
-    repoId: repoId(r.repo_id),
+    repoId: r.repo_id !== null ? repoId(r.repo_id) : null,
     sandboxKind: r.sandbox_kind,
     sandboxRef: r.sandbox_ref,
     baseSnapshot: r.base_snapshot,

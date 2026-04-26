@@ -34,17 +34,17 @@ async function main(): Promise<number> {
 
 async function dispatch(cmd: ParsedCommand, client: ZunoClient): Promise<number> {
   if (cmd.kind === 'run') {
-    const repoUrl = cmd.repoUrl ?? process.env['ZUNO_DEFAULT_REPO'] ?? null;
-    if (repoUrl === null) {
+    if (cmd.deprecatedRepoFlags.length > 0) {
+      // One-time grace; the message goes to stderr so wrappers can still
+      // parse stdout. Removed in M3.
       process.stderr.write(
-        'error: zuno run requires --repo <github-url> (or set ZUNO_DEFAULT_REPO)\n',
+        `warning: ${cmd.deprecatedRepoFlags.join(', ')} ${
+          cmd.deprecatedRepoFlags.length === 1 ? 'is' : 'are'
+        } no longer used — put the repo URL in the prompt itself, e.g. \`zuno run "Clone https://github.com/foo/bar and ..."\`. Cloning is the agent's job.\n`,
       );
-      return 2;
     }
     const created = await client.createRun({
       prompt: cmd.task,
-      repoUrl,
-      ...(cmd.defaultBranch !== null ? { defaultBranch: cmd.defaultBranch } : {}),
       ...(cmd.iterationBudget !== null ? { iterationBudget: cmd.iterationBudget } : {}),
     });
     process.stdout.write(`session ${created.sessionId}\n`);

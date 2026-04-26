@@ -8,7 +8,6 @@ import {
   type MemoryEntryId,
   type MessageId,
   type OrgId,
-  type RepoId,
   type SessionId,
   type TaskId,
   type UserId,
@@ -619,14 +618,16 @@ function makeStorage(executor: Executor): Storage {
     },
 
     async upsertWorkspace(input: UpsertWorkspaceInput): Promise<Result<Workspace, StorageError>> {
+      // Workspaces are keyed on (org_id, sandbox_kind) since the M2 walk-back.
+      // repo_id is left null on new rows; existing rows may carry a value
+      // until a M3 cleanup migration drops the column entirely.
       try {
         const result = await exec(
           executor,
-          `INSERT INTO workspaces (id, org_id, repo_id, sandbox_kind, sandbox_ref, base_snapshot, status)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)
-           ON CONFLICT (org_id, repo_id) WHERE deleted_at IS NULL
-           DO UPDATE SET sandbox_kind = EXCLUDED.sandbox_kind,
-                         sandbox_ref = EXCLUDED.sandbox_ref,
+          `INSERT INTO workspaces (id, org_id, sandbox_kind, sandbox_ref, base_snapshot, status)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT (org_id, sandbox_kind) WHERE deleted_at IS NULL
+           DO UPDATE SET sandbox_ref = EXCLUDED.sandbox_ref,
                          base_snapshot = EXCLUDED.base_snapshot,
                          status = EXCLUDED.status,
                          last_used_at = now()
@@ -634,7 +635,6 @@ function makeStorage(executor: Executor): Storage {
           [
             newId(),
             input.orgId,
-            input.repoId,
             input.sandboxKind,
             input.sandboxRef,
             input.baseSnapshot ?? null,
@@ -651,13 +651,13 @@ function makeStorage(executor: Executor): Storage {
 
     async getWorkspace(
       orgIdValue: OrgId,
-      repoIdValue: RepoId,
+      sandboxKind: string,
     ): Promise<Result<Workspace | null, StorageError>> {
       try {
         const result = await exec(
           executor,
-          `SELECT * FROM workspaces WHERE org_id = $1 AND repo_id = $2 AND deleted_at IS NULL`,
-          [orgIdValue, repoIdValue],
+          `SELECT * FROM workspaces WHERE org_id = $1 AND sandbox_kind = $2 AND deleted_at IS NULL`,
+          [orgIdValue, sandboxKind],
         );
         const row = result.rows[0];
         if (row === undefined) return ok(null);

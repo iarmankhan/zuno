@@ -1,11 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Pool } from 'pg';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { mkdtemp, cp, readFile } from 'node:fs/promises';
+import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { dirname } from 'node:path';
 import { createAgentLoop } from '@zuno/agent-loop';
 import { createBuiltinMemory } from '@zuno/memory';
 import { createFsSkillRepository } from '@zuno/skills';
@@ -14,8 +12,6 @@ import type { Storage } from '@zuno/storage/interface';
 import { orgId, userId } from '@zuno/shared';
 import { createStubSandbox } from './stub-sandbox.js';
 import { createScriptedModel } from './scripted-model.js';
-
-const FIXTURE_REPO = join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'sample-repo');
 
 describe('M1 DoD smoke', () => {
   let container: StartedPostgreSqlContainer | undefined;
@@ -43,18 +39,50 @@ describe('M1 DoD smoke', () => {
     return createPostgresStorage({ connectionString });
   }
 
-  async function copyFixture(): Promise<string> {
-    const dir = await mkdtemp(join(tmpdir(), 'zuno-e2e-'));
-    await cp(FIXTURE_REPO, dir, { recursive: true });
-    return dir;
+  async function emptyWorkspace(): Promise<string> {
+    // The harness no longer seeds files. The scripted model populates
+    // /workspace via inline bash before reading or editing. This proves the
+    // empty-workspace flow that #22's walk-back established.
+    return await mkdtemp(join(tmpdir(), 'zuno-e2e-'));
   }
 
   it('happy path: agent reads test, edits foo.js, re-runs test, marks session completed', async () => {
     const storage = await freshStorage();
-    const workspaceRoot = await copyFixture();
+    const workspaceRoot = await emptyWorkspace();
     const sandbox = createStubSandbox({ workspaceRoot });
 
+    // Workspace starts empty (per the M2 walk-back). Agent's first turns
+    // populate it via bash; subsequent turns read/edit/run as before.
+    // Stand-ins for the original sample-repo fixture content; the same
+    // bug-and-fix logic the M1 demo proved.
+    const seedFooJs =
+      "// Deliberately wrong: returns a + b - 1 instead of a + b.\n" +
+      'export function add(a, b) {\n' +
+      '  return a + b - 1;\n' +
+      '}\n';
+    const seedFooTestJs =
+      "import { test } from 'node:test';\n" +
+      "import { strict as assert } from 'node:assert';\n" +
+      "import { add } from './foo.js';\n\n" +
+      "test('add(2, 3) === 5', () => {\n" +
+      '  assert.equal(add(2, 3), 5);\n' +
+      '});\n';
+    const seedPackageJson = '{"name":"sample-repo","private":true,"type":"module"}\n';
+
     const { model } = createScriptedModel([
+      {
+        text: 'Workspace is empty. Seeding the project files inline.',
+        toolCall: {
+          toolCallId: 'tc_seed',
+          toolName: 'bash',
+          args: {
+            command:
+              `cat > package.json <<'PKG'\n${seedPackageJson}PKG\n` +
+              `cat > foo.js <<'JS'\n${seedFooJs}JS\n` +
+              `cat > foo.test.js <<'TJS'\n${seedFooTestJs}TJS\n`,
+          },
+        },
+      },
       {
         text: 'Reading the failing test to understand the bug.',
         toolCall: {
@@ -142,7 +170,7 @@ describe('M1 DoD smoke', () => {
 
   it('budget exhaustion: iterationBudget=0 → grace turn, then failed with budget_exhausted', async () => {
     const storage = await freshStorage();
-    const workspaceRoot = await copyFixture();
+    const workspaceRoot = await emptyWorkspace();
     const sandbox = createStubSandbox({ workspaceRoot });
     const { model } = createScriptedModel([{ text: 'Wrapping up.' }]);
 
@@ -191,7 +219,7 @@ describe('M1 DoD smoke', () => {
 
   it('camp B recovery: worker_lost session resumes via re-running runTurn', async () => {
     const storage = await freshStorage();
-    const workspaceRoot = await copyFixture();
+    const workspaceRoot = await emptyWorkspace();
     const sandbox = createStubSandbox({ workspaceRoot });
     const { model } = createScriptedModel([{ text: 'Recovered and finished.' }]);
 

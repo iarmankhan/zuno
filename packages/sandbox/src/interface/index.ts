@@ -1,6 +1,6 @@
 import type { Result } from 'neverthrow';
 import { z } from 'zod';
-import type { OrgId, RepoId, SessionId, SnapshotId, WorkingCopyId, WorkspaceId } from '@zuno/shared';
+import type { SessionId, SnapshotId, WorkingCopyId, WorkspaceId } from '@zuno/shared';
 
 export type { SnapshotId } from '@zuno/shared';
 
@@ -13,10 +13,14 @@ export type SandboxError =
   | { readonly kind: 'execution_failed'; readonly reason: string };
 
 export interface ProvisionWorkspaceInput {
-  readonly orgId: OrgId;
-  readonly repoId: RepoId;
-  readonly gitRemote: string;
-  readonly defaultBranch: string;
+  /**
+   * Optional override for the base image. When unset, the driver uses its
+   * configured default. The base snapshot is the image with tooling
+   * preinstalled (git, curl, jq, ripgrep) — the harness does NOT clone or
+   * seed any repo. Cloning is the agent's job via `bash`, with credentials
+   * supplied through `CreateWorkingCopyInput.env`.
+   */
+  readonly baseImage?: string;
 }
 
 export interface CreateWorkingCopyInput {
@@ -24,6 +28,14 @@ export interface CreateWorkingCopyInput {
   readonly sessionId: SessionId;
   readonly fromSnapshot?: SnapshotId;
   readonly branchName: string;
+  /**
+   * Opaque env vars injected into the container at start time. The harness
+   * does not inspect what these are for — they are sourced from the per-org
+   * secrets table (#47) plus the gateway's `SANDBOX_ENV_PASSTHROUGH`
+   * allowlist. Typical contents: `GH_TOKEN`, `GIT_AUTHOR_NAME`,
+   * `GIT_AUTHOR_EMAIL`, internal-API keys, npm registry tokens.
+   */
+  readonly env?: Record<string, string>;
 }
 
 export interface ProvisionedWorkspace {

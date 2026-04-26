@@ -1,7 +1,6 @@
 import { execSync } from 'node:child_process';
 import { afterAll, beforeAll, describe, it } from 'vitest';
 import { runSandboxConformance } from '@zuno/sandbox/conformance';
-import { orgId, repoId } from '@zuno/shared';
 import type { ProvisionedWorkspace, Sandbox, SnapshotId } from '@zuno/sandbox/interface';
 import { createDockerSandbox } from './index.js';
 
@@ -17,17 +16,14 @@ function dockerAvailable(): boolean {
 }
 
 function buildTestBaseImage(): void {
-  // Build a base image that contains a bare git repo at /seed.git. Tests then
-  // pass gitRemote: '/seed.git' to provisionWorkspace, which runs `git clone
-  // /seed.git /workspace` *inside* the container — no host bind mount needed
-  // (Docker Desktop / OrbStack don't reliably expose tmpdir into containers).
+  // The base image just needs the tooling preinstalled. Cloning is the
+  // agent's job via `bash` — the harness no longer knows about git or any
+  // specific repo. Conformance tests exercise read/write/edit/exec/etc.
+  // against an empty `/workspace`.
   const dockerfile = `FROM node:22-bookworm
-RUN git config --global user.email t@t && git config --global user.name Tester && \\
-    mkdir -p /seed-src && cd /seed-src && \\
-    printf '# fixture\\nseed file for sandbox tests\\n' > README.md && \\
-    printf '{"name":"fixture","private":true}\\n' > package.json && \\
-    git init -q && git add . && git commit -q -m initial && git branch -M main && \\
-    cd / && git clone --bare /seed-src /seed.git && rm -rf /seed-src
+RUN apt-get update && apt-get install -y --no-install-recommends \\
+    git curl jq ripgrep ca-certificates \\
+    && rm -rf /var/lib/apt/lists/*
 `;
   execSync(`docker build -t ${TEST_BASE_IMAGE} -`, {
     input: dockerfile,
@@ -45,25 +41,17 @@ describe.skipIf(!dockerAvailable())('Local Docker Sandbox', () => {
     buildTestBaseImage();
     sandbox = createDockerSandbox({ baseImage: TEST_BASE_IMAGE });
 
-    const provision = await sandbox.provisionWorkspace({
-      orgId: orgId('00000000-0000-7000-8000-000000000001'),
-      repoId: repoId('00000000-0000-7000-8000-000000000002'),
-      gitRemote: '/seed.git',
-      defaultBranch: 'main',
-    });
+    const provision = await sandbox.provisionWorkspace({});
     if (!provision.isOk()) throw new Error(`provision failed: ${JSON.stringify(provision.error)}`);
     seedWorkspace = provision.value;
     seedSnapshot = provision.value.baseSnapshot;
   }, 600_000);
 
   afterAll(() => {
-    if (seedSnapshot !== undefined) {
-      try {
-        execSync(`docker rmi -f ${seedSnapshot}`, { stdio: 'ignore', timeout: 30_000 });
-      } catch {
-        // best-effort
-      }
-    }
+    // No image to clean up — provisionWorkspace returns the existing base
+    // image ref unchanged. Best-effort no-op kept so the structure matches
+    // the original signature; remove if it never grows back.
+    void seedSnapshot;
   });
 
   // Hand the conformance suite a factory that hands back the shared sandbox

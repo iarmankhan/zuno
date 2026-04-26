@@ -1,10 +1,9 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Pool } from 'pg';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { mkdtemp, cp } from 'node:fs/promises';
+import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { applyMigrations, createPostgresStorage } from '@zuno/storage';
 import type { Storage } from '@zuno/storage/interface';
 import { buildRoutes } from '@zuno/api-gateway/routes';
@@ -50,13 +49,6 @@ function readField(o: object, key: string): unknown {
   return Object.prototype.hasOwnProperty.call(o, key) ? Reflect.get(o, key) : undefined;
 }
 
-const FIXTURE_REPO = join(
-  dirname(fileURLToPath(import.meta.url)),
-  '..',
-  'fixtures',
-  'sample-repo',
-);
-
 describe('POST /agent/runs — workspace provisioning (#22)', () => {
   let container: StartedPostgreSqlContainer | undefined;
   let connectionString = '';
@@ -94,9 +86,8 @@ describe('POST /agent/runs — workspace provisioning (#22)', () => {
     await storage.close();
   });
 
-  it('creates session, workspace, working copy + links them via setSessionWorkspace', async () => {
+  it('creates session + workspace + empty working copy linked via setSessionWorkspace', async () => {
     const workspaceRoot = await mkdtemp(join(tmpdir(), 'zuno-route-'));
-    await cp(FIXTURE_REPO, workspaceRoot, { recursive: true });
     const sandbox = createStubSandbox({ workspaceRoot });
 
     const app = buildRoutes({
@@ -109,10 +100,7 @@ describe('POST /agent/runs — workspace provisioning (#22)', () => {
       new Request('http://test/agent/runs', {
         method: 'POST',
         headers: { authorization: 'Bearer dev-token', 'content-type': 'application/json' },
-        body: JSON.stringify({
-          prompt: 'fix the failing test',
-          repoUrl: 'https://github.com/zuno-test/sample-repo',
-        }),
+        body: JSON.stringify({ prompt: 'do the thing' }),
       }),
     );
     expect(res.status).toBe(200);
@@ -128,7 +116,7 @@ describe('POST /agent/runs — workspace provisioning (#22)', () => {
     }
   });
 
-  it('rejects malformed repoUrl with 400', async () => {
+  it('rejects unknown fields like the legacy repoUrl with 400 (strict zod)', async () => {
     const workspaceRoot = await mkdtemp(join(tmpdir(), 'zuno-route-'));
     const sandbox = createStubSandbox({ workspaceRoot });
     const app = buildRoutes({
@@ -140,16 +128,15 @@ describe('POST /agent/runs — workspace provisioning (#22)', () => {
       new Request('http://test/agent/runs', {
         method: 'POST',
         headers: { authorization: 'Bearer dev-token', 'content-type': 'application/json' },
-        body: JSON.stringify({ prompt: 'fix it', repoUrl: 'not-a-real-url://nope' }),
+        body: JSON.stringify({ prompt: 'fix it', repoUrl: 'https://github.com/foo/bar' }),
       }),
     );
     expect(res.status).toBe(400);
     const body = readError(await res.json());
     expect(body.error).toBe('invalid_input');
-    expect(body.reason).toContain('repoUrl');
   });
 
-  it('rejects missing repoUrl with 400', async () => {
+  it('rejects empty prompt with 400', async () => {
     const workspaceRoot = await mkdtemp(join(tmpdir(), 'zuno-route-'));
     const sandbox = createStubSandbox({ workspaceRoot });
     const app = buildRoutes({
@@ -161,7 +148,7 @@ describe('POST /agent/runs — workspace provisioning (#22)', () => {
       new Request('http://test/agent/runs', {
         method: 'POST',
         headers: { authorization: 'Bearer dev-token', 'content-type': 'application/json' },
-        body: JSON.stringify({ prompt: 'fix it' }),
+        body: JSON.stringify({ prompt: '' }),
       }),
     );
     expect(res.status).toBe(400);

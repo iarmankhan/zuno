@@ -77,50 +77,27 @@ export function createDockerSandbox(config: DockerSandboxConfig = {}): Sandbox {
   const defaultExecTimeoutMs = config.defaultExecTimeoutMs ?? DEFAULT_EXEC_TIMEOUT_MS;
   const containers = new Map<WorkingCopyId, ContainerRecord>();
 
-  async function ensureBaseImage(): Promise<Result<void, SandboxError>> {
-    const r = await runDocker(['image', 'inspect', baseImage], { timeoutMs: 30_000 });
+  async function ensureBaseImage(ref: string): Promise<Result<void, SandboxError>> {
+    const r = await runDocker(['image', 'inspect', ref], { timeoutMs: 30_000 });
     if (r.exitCode === 0) return ok(undefined);
-    const pull = await runDocker(['pull', baseImage], { timeoutMs: 600_000 });
-    if (pull.exitCode !== 0) return err(unavailable(`pull ${baseImage} failed: ${pull.stderr}`));
+    const pull = await runDocker(['pull', ref], { timeoutMs: 600_000 });
+    if (pull.exitCode !== 0) return err(unavailable(`pull ${ref} failed: ${pull.stderr}`));
     return ok(undefined);
   }
 
   return {
     async provisionWorkspace(input: ProvisionWorkspaceInput): Promise<Result<ProvisionedWorkspace, SandboxError>> {
-      const baseReady = await ensureBaseImage();
+      // The base snapshot is the configured base image with tooling (git,
+      // curl, jq, ripgrep) preinstalled. Cloning is the agent's job — the
+      // harness does not know what git is. `input.baseImage` overrides the
+      // driver default; otherwise this is a no-op + tag.
+      const ref = input.baseImage ?? baseImage;
+      const baseReady = await ensureBaseImage(ref);
       if (baseReady.isErr()) return err(baseReady.error);
 
-      const tag = `zuno-base:${input.orgId}-${input.repoId}-${Date.now().toString()}`.toLowerCase();
-      const tempName = `zuno-prov-${newId().slice(0, 16)}`;
-
-      const create = await runDocker(
-        [
-          'run',
-          '--name',
-          tempName,
-          baseImage,
-          'sh',
-          '-c',
-          `set -e
-mkdir -p /workspace
-git clone --depth=1 --branch ${shellQuote(input.defaultBranch)} ${shellQuote(input.gitRemote)} /workspace`,
-        ],
-        { timeoutMs: 300_000 },
-      );
-      if (create.exitCode !== 0) {
-        await runDocker(['rm', '-f', tempName], { timeoutMs: 30_000 });
-        return err(failed(`provision clone failed: ${create.stderr}`));
-      }
-
-      const commit = await runDocker(['commit', tempName, tag], { timeoutMs: 60_000 });
-      await runDocker(['rm', '-f', tempName], { timeoutMs: 30_000 });
-      if (commit.exitCode !== 0) {
-        return err(failed(`commit failed: ${commit.stderr}`));
-      }
-
       const workspaceIdValue = brandWorkspaceId(newId());
-      const snapshot = snapshotId(tag);
-      return ok({ workspaceId: workspaceIdValue, sandboxRef: tag, baseSnapshot: snapshot });
+      const snapshot = snapshotId(ref);
+      return ok({ workspaceId: workspaceIdValue, sandboxRef: ref, baseSnapshot: snapshot });
     },
 
     async snapshot(workspaceId: WorkspaceId): Promise<Result<SnapshotId, SandboxError>> {
@@ -133,13 +110,23 @@ git clone --depth=1 --branch ${shellQuote(input.defaultBranch)} ${shellQuote(inp
     },
 
     async createWorkingCopy(input: CreateWorkingCopyInput): Promise<Result<ProvisionedWorkingCopy, SandboxError>> {
-      const snapshot = input.fromSnapshot;
-      if (snapshot === undefined) {
-        return err(notProvisioned('createWorkingCopy requires fromSnapshot in M1'));
-      }
+      // The working copy starts as an empty `/workspace` inside a container
+      // running the base image. The agent's first `bash` calls populate it
+      // (typically `git clone <prompt-supplied-url>`). Env vars from
+      // `input.env` (sourced from org_secrets + SANDBOX_ENV_PASSTHROUGH per
+      // #47) are injected via `docker run -e`. The harness does not inspect
+      // them.
+      const snapshot = input.fromSnapshot ?? snapshotId(baseImage);
       const wcId = brandWorkingCopyId(newId());
       const containerName = toContainerName(wcId);
       const volumeName = toVolumeName(wcId);
+
+      const envFlags: string[] = [];
+      if (input.env !== undefined) {
+        for (const [key, value] of Object.entries(input.env)) {
+          envFlags.push('-e', `${key}=${value}`);
+        }
+      }
 
       const run = await runDocker(
         [
@@ -149,24 +136,18 @@ git clone --depth=1 --branch ${shellQuote(input.defaultBranch)} ${shellQuote(inp
           containerName,
           '-v',
           `${volumeName}:/workspace`,
+          ...envFlags,
+          '-w',
+          '/workspace',
           snapshot,
           'sh',
           '-c',
-          'tail -f /dev/null',
+          'mkdir -p /workspace && tail -f /dev/null',
         ],
         { timeoutMs: 60_000 },
       );
       if (run.exitCode !== 0) {
         return err(failed(`docker run failed: ${run.stderr}`));
-      }
-
-      const checkout = await dockerExec(
-        containerName,
-        `cd /workspace && git checkout -b ${shellQuote(input.branchName)} 2>/dev/null || git checkout ${shellQuote(input.branchName)}`,
-        { timeoutMs: 30_000 },
-      );
-      if (checkout.exitCode !== 0) {
-        return err(failed(`branch ${input.branchName} setup failed: ${checkout.stderr}`));
       }
 
       containers.set(wcId, {

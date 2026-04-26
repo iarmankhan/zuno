@@ -16,14 +16,16 @@ import {
 } from '@zuno/shared';
 import type { Sandbox, SandboxError } from '@zuno/sandbox/interface';
 import type { Session, Storage } from '@zuno/storage/interface';
-import { parseRepoUrl } from './repo-id.js';
 
-const CreateRunRequest = z.object({
-  prompt: z.string().min(1),
-  repoUrl: z.string().min(1),
-  defaultBranch: z.string().min(1).optional(),
-  iterationBudget: z.number().int().positive().max(5000).optional(),
-});
+// `.strict()` so any stray field — like the old `repoUrl` / `defaultBranch`
+// from the walked-back design — fails closed with a clear error rather than
+// silently being ignored.
+const CreateRunRequest = z
+  .object({
+    prompt: z.string().min(1),
+    iterationBudget: z.number().int().positive().max(5000).optional(),
+  })
+  .strict();
 
 const PostMessageRequest = z.object({ content: z.string().min(1) });
 
@@ -89,15 +91,6 @@ export function buildRoutes(deps: RouteDeps): Hono {
       );
     }
 
-    const repo = parseRepoUrl(parsed.data.repoUrl);
-    if (repo === null) {
-      return c.json(
-        { error: 'invalid_input', reason: `repoUrl is not a recognizable GitHub URL: ${parsed.data.repoUrl}` },
-        400,
-      );
-    }
-    const defaultBranch = parsed.data.defaultBranch ?? 'main';
-
     const created = await deps.storage.createSession({
       orgId: auth.orgId,
       actor: { kind: 'user', userId: auth.userId },
@@ -106,13 +99,7 @@ export function buildRoutes(deps: RouteDeps): Hono {
     if (!created.isOk()) return c.json({ error: 'storage_failed', reason: JSON.stringify(created.error) }, 500);
     const session = created.value;
 
-    const provisioned = await provisionForSession(deps, session, {
-      orgId: auth.orgId,
-      repoOwner: repo.githubOwner,
-      repoName: repo.githubName,
-      repoUuid: repo.repoId,
-      defaultBranch,
-    });
+    const provisioned = await provisionForSession(deps, session);
     if (!provisioned.ok) {
       await deps.storage.updateSessionState(session.id, {
         kind: 'failed',
@@ -258,41 +245,31 @@ export function buildRoutes(deps: RouteDeps): Hono {
   return app;
 }
 
-interface ProvisionInput {
-  readonly orgId: Identity['orgId'];
-  readonly repoOwner: string;
-  readonly repoName: string;
-  readonly repoUuid: ReturnType<typeof parseRepoUrl> extends infer T
-    ? T extends { repoId: infer R }
-      ? R
-      : never
-    : never;
-  readonly defaultBranch: string;
-}
-
 type ProvisionResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly detail: string };
 
-async function provisionForSession(
-  deps: RouteDeps,
-  session: Session,
-  input: ProvisionInput,
-): Promise<ProvisionResult> {
-  const provisioned = await deps.sandbox.provisionWorkspace({
-    orgId: input.orgId,
-    repoId: input.repoUuid,
-    gitRemote: `https://github.com/${input.repoOwner}/${input.repoName}.git`,
-    defaultBranch: input.defaultBranch,
-  });
+/**
+ * Provision an empty working copy for a session.
+ *
+ * The workspace is keyed `(orgId, sandboxKind)` — one record per org per
+ * sandbox vendor, reused across sessions. The working copy is fresh per
+ * session: a container running the base image with `/workspace` empty.
+ * Cloning is the agent's job via `bash`. Credentials reach the container
+ * via `env` (sourced from `org_secrets` in #47); for now the env map is
+ * empty until #47 lands.
+ */
+async function provisionForSession(deps: RouteDeps, session: Session): Promise<ProvisionResult> {
+  const sandboxKind = 'local-docker';
+
+  const provisioned = await deps.sandbox.provisionWorkspace({});
   if (!provisioned.isOk()) {
     return { ok: false, detail: sandboxFailureDetail('provisionWorkspace', provisioned.error) };
   }
 
   const upsert = await deps.storage.upsertWorkspace({
-    orgId: input.orgId,
-    repoId: input.repoUuid,
-    sandboxKind: 'local-docker',
+    orgId: session.orgId,
+    sandboxKind,
     sandboxRef: provisioned.value.sandboxRef,
     baseSnapshot: provisioned.value.baseSnapshot,
     status: 'ready',
@@ -301,11 +278,16 @@ async function provisionForSession(
     return { ok: false, detail: `storage.upsertWorkspace failed: ${JSON.stringify(upsert.error)}` };
   }
 
+  // #47 lands org-secrets fetch + SANDBOX_ENV_PASSTHROUGH merge here. Until
+  // then, the working copy starts with an empty env map.
+  const env: Record<string, string> = {};
+
   const wcSandbox = await deps.sandbox.createWorkingCopy({
     workspaceId: upsert.value.id,
     sessionId: session.id,
     fromSnapshot: provisioned.value.baseSnapshot,
     branchName: deriveBranchName(session.id),
+    env,
   });
   if (!wcSandbox.isOk()) {
     return { ok: false, detail: sandboxFailureDetail('createWorkingCopy', wcSandbox.error) };

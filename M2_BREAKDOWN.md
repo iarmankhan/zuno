@@ -1,24 +1,32 @@
 # M2 Breakdown
 
-25 tickets covering the M2 scope from `TECH_SPEC.md §M2`. Numbered `21-` through `46-` (with #25 + #26 collapsed into a single combined ticket mid-M2 — see Sandbox section).
+25 tickets covering the M2 scope from `TECH_SPEC.md §M2`. Numbered `21-` through `47-` (with #25 + #26 collapsed; #28 deleted; #47 added — see notes below).
+
+## Mid-M2 walk-back (recorded so the breakdown stays honest)
+
+A previous version of this file listed **#28 GitHub App** as the credentials path for private-repo access. That was a category error: the harness must not learn what GitHub is. Cloning, pushing, and bot-identity commits are `bash` operations the agent runs against env-injected credentials. **#28 was deleted**; its scope folds into the generic credential mechanism in **#47 (org secrets + env passthrough)**. The harness does not know what `GH_TOKEN` is for; the sandbox just forwards env vars; the agent uses `git`. Same model works for GitLab, Bitbucket, npm, AWS, internal HTTP — anything credentialed.
+
+#22 was rewritten in lockstep: it no longer plumbs `repoUrl` / `defaultBranch` / `gitCloneToken`. It provisions an empty working copy and seeds it with org secrets. The agent's prompt carries repo intent.
+
+`@zuno/auth.canAccessRepo` was deleted; the harness no longer enforces repo permissions (the git host does).
 
 ## Totals
 
-- **Tickets:** 25 (issues 21–46; #25 + #26 collapsed → `25-26-daytona-fitness-and-impl.md`)
-- **AFK (immediately grabbable):** 12 — #21, #22 (depends only on #21), #25-26, #27 (depends only on #21), #29 (depends on #21+#27), #37, #38, #39, #40, #41–#46 (docs)
+- **Tickets:** 25 (issues 21–47, with 25+26 collapsed and 28 deleted)
+- **AFK (immediately grabbable):** 13 — #21, #22 (depends on #21+#47), #25-26, #27 (depends only on #21), #29 (depends on #21+#27), #37, #38, #39, #40, #47, #41–#46 (docs)
   - Strict no-blockers: #21, #25-26, #38, #39, #40
-- **BLOCKED (blocked by another M2 ticket):** 13
-- **Domains:** Foundation (2), Sub-agents (2), Sandbox (1, collapsed), Auth/GitHub (2), Memory (3), Surfaces (3), Capabilities (3), Providers (3), Docs (6)
+- **BLOCKED (blocked by another M2 ticket):** 12
+- **Domains:** Foundation (3), Sub-agents (2), Sandbox (1, collapsed), Auth (1, GitHub-App scope removed), Memory (3), Surfaces (3), Capabilities (3), Providers (3), Docs (6)
 
 ## Dependency graph
 
 ```
 21 storage (workspaces + memory tables)
-  ├── 22 api-gateway provisioning
-  │     └── 23 delegate_task primitive
-  │           └── 24 dispatch-plan skill
+  ├── 47 org-secrets + env-passthrough
+  │     └── 22 api-gateway empty-workspace provisioning + credential injection
+  │           └── 23 delegate_task primitive
+  │                 └── 24 dispatch-plan skill
   ├── 27 better-auth full
-  │     ├── 28 github-app
   │     ├── 29 memory layer 1 (user)
   │     │     └── 30 memory layer 2a (org)
   │     │           └── 31 org-rules skill
@@ -35,11 +43,11 @@
 40 provider openai           ┘
 
 Docs:
-41 deploy/vercel  ⟵ 27, 28, 25-26
-42 deploy/cf      ⟵ 27, 28, 25-26
-43 deploy/aws     ⟵ 27, 28, 25-26
-44 deploy/self-host ⟵ 27, 28, 36
-45 docs/integrations ⟵ 25-26, 27, 28, 32, 38, 39, 40
+41 deploy/vercel  ⟵ 27, 25-26, 47
+42 deploy/cf      ⟵ 27, 25-26, 47
+43 deploy/aws     ⟵ 27, 25-26, 47
+44 deploy/self-host ⟵ 27, 36, 47
+45 docs/integrations ⟵ 25-26, 27, 32, 38, 39, 40, 47
 46 docs/compliance ⟵ 25-26, 45
 ```
 
@@ -56,10 +64,11 @@ Mirroring the M1 pattern in `M1_PLAN.md`: foundation first, then domain features
 - #38 anthropic-vertex provider
 - #39 gemini-vertex provider
 - #40 openai provider
+- #47 org-secrets + env-passthrough (depends on #21, but #21 itself is wave-1; can start as soon as the storage interface lands)
 
 ### Wave 2 — auth + provisioning + sandbox vendor (parallel)
 
-- #22 api-gateway workspace provisioning (needs #21)
+- #22 api-gateway empty-workspace provisioning + credential injection (needs #21 + #47)
 - #27 better-auth full (needs #21)
 - #25-26 Daytona adapter (continues from Wave 1 once creds land)
 
@@ -68,9 +77,8 @@ Mirroring the M1 pattern in `M1_PLAN.md`: foundation first, then domain features
 - #23 delegate_task primitive (needs #22)
 - #24 dispatch-plan skill (needs #23)
 
-### Wave 4 — memory + GitHub App (parallel)
+### Wave 4 — memory (parallel)
 
-- #28 github-app (needs #27)
 - #29 memory layer 1 user (needs #27 + #21)
 - #30 memory layer 2a org (needs #29)
 - #31 org-rules skill (needs #30)
@@ -123,7 +131,7 @@ If executing M2 autonomously per the M1_PLAN pattern, pause + write to `M2_PROGR
 2. A test fails three times after best-faith fix attempts.
 3. A library does something unexpected (breaking API change, missing feature, version conflict).
 4. About to make a load-bearing architectural choice not specified in the docs.
-5. Auth, security, or compliance call needed that wasn't pre-agreed (likely to fire in #27, #28, #46).
+5. Auth, security, or compliance call needed that wasn't pre-agreed (likely to fire in #27, #46, #47).
 6. Sandbox vendor PoC (#25) returns "neither vendor passes" — escalate.
 
 Escape hatches (proceed but flag in commit body): naming choices, library swaps within an equivalent class, test-infra detail, polish items.

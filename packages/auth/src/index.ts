@@ -5,7 +5,6 @@ import {
   userId as brandUserId,
   type Actor,
   type OrgId,
-  type RepoId,
   type ServiceAccountId,
   type UserId,
 } from '@zuno/shared';
@@ -24,7 +23,11 @@ export type AuthError =
   | { readonly kind: 'unavailable'; readonly reason: string };
 
 export type PlatformRole = 'org_admin' | 'member' | 'read_only';
-export type RepoPermission = 'read' | 'write' | 'admin';
+
+// `RepoPermission` + `canAccessRepo` were deleted during M2's walk-back. Repo
+// access is the git host's responsibility (the clone either succeeds or fails
+// on auth); the harness no longer enforces it. Credentials reach the sandbox
+// via the generic `org_secrets` mechanism (#47).
 
 export type Identity =
   | { readonly kind: 'user'; readonly userId: UserId; readonly orgId: OrgId; readonly role: PlatformRole }
@@ -201,17 +204,6 @@ export function authorize(
   // Trust-the-user mode for M2. Real RBAC (org_admin, member, read_only) lands
   // in M3 governance work.
   return Promise.resolve(ok({ allow: true, reason: 'M2 trust-the-user mode' }));
-}
-
-export function canAccessRepo(
-  _actor: Actor,
-  _repoId: RepoId,
-  _permission: RepoPermission,
-  _config: AuthConfig,
-): Promise<Result<boolean, AuthError>> {
-  // GitHub App permission delegation lands with M2 #28. Until then, trust the
-  // authenticated user.
-  return Promise.resolve(ok(true));
 }
 
 /**

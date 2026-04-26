@@ -159,7 +159,13 @@ export interface AppendMemoryDraftInput {
 export interface Workspace {
   readonly id: WorkspaceId;
   readonly orgId: OrgId;
-  readonly repoId: RepoId;
+  /**
+   * `repoId` is nullable since the M2 walk-back: workspaces are no longer
+   * repo-bound (the harness doesn't know what git is). Existing rows may
+   * still carry a repoId for historical reasons; new rows leave it null.
+   * The keying is `(orgId, sandboxKind)` enforced by the unique index.
+   */
+  readonly repoId: RepoId | null;
   readonly sandboxKind: string;
   readonly sandboxRef: string;
   readonly baseSnapshot: string | null;
@@ -170,7 +176,6 @@ export interface Workspace {
 
 export interface UpsertWorkspaceInput {
   readonly orgId: OrgId;
-  readonly repoId: RepoId;
   readonly sandboxKind: string;
   readonly sandboxRef: string;
   readonly baseSnapshot?: string;
@@ -265,7 +270,7 @@ export interface Storage {
   pauseSchedule(id: ScheduleId, reason: string): Promise<Result<void, StorageError>>;
 
   upsertWorkspace(input: UpsertWorkspaceInput): Promise<Result<Workspace, StorageError>>;
-  getWorkspace(orgId: OrgId, repoId: RepoId): Promise<Result<Workspace | null, StorageError>>;
+  getWorkspace(orgId: OrgId, sandboxKind: string): Promise<Result<Workspace | null, StorageError>>;
   createWorkingCopy(input: CreateWorkingCopyInput): Promise<Result<WorkingCopy, StorageError>>;
   destroyWorkingCopy(id: WorkingCopyId): Promise<Result<void, StorageError>>;
 

@@ -3,8 +3,7 @@ export type ParsedCommand =
       readonly kind: 'run';
       readonly task: string;
       readonly iterationBudget: number | null;
-      readonly repoUrl: string | null;
-      readonly defaultBranch: string | null;
+      readonly deprecatedRepoFlags: readonly string[];
     }
   | { readonly kind: 'follow'; readonly sessionId: string; readonly after: number | null }
   | { readonly kind: 'runs-list'; readonly limit: number | null }
@@ -22,11 +21,18 @@ export function parseArgv(argv: readonly string[]): ParsedCommand {
     if (task === null) return { kind: 'error', reason: 'run requires a task description' };
     const budget = takeNumberFlag(args, '--budget');
     if (budget instanceof Error) return { kind: 'error', reason: budget.message };
-    const repoUrl = takeStringFlag(args, '--repo');
-    if (repoUrl instanceof Error) return { kind: 'error', reason: repoUrl.message };
-    const defaultBranch = takeStringFlag(args, '--branch');
-    if (defaultBranch instanceof Error) return { kind: 'error', reason: defaultBranch.message };
-    return { kind: 'run', task, iterationBudget: budget, repoUrl, defaultBranch };
+    // The walked-back design plumbed `--repo` and `--branch` through the
+    // platform. Cloning is now the agent's job from the prompt; we collect
+    // and surface a deprecation message in dispatch but still accept the
+    // task so existing callers don't error out.
+    const deprecated = takeStringFlag(args, '--repo');
+    if (deprecated instanceof Error) return { kind: 'error', reason: deprecated.message };
+    const deprecatedBranch = takeStringFlag(args, '--branch');
+    if (deprecatedBranch instanceof Error) return { kind: 'error', reason: deprecatedBranch.message };
+    const deprecatedRepoFlags: string[] = [];
+    if (deprecated !== null) deprecatedRepoFlags.push('--repo');
+    if (deprecatedBranch !== null) deprecatedRepoFlags.push('--branch');
+    return { kind: 'run', task, iterationBudget: budget, deprecatedRepoFlags };
   }
   if (cmd === 'follow') {
     const sid = takePositional(args);
@@ -76,13 +82,19 @@ function takeStringFlag(args: string[], flag: string): string | null | Error {
 export const HELP_TEXT = `zuno — coding agent CLI
 
 usage:
-  zuno run "<task description>" --repo <github-url> [--branch <name>] [--budget <n>]
+  zuno run "<task description>" [--budget <n>]
   zuno follow <sessionId> [--after <seq>]
   zuno runs list [--limit <n>]
   zuno help
 
 env:
   ZUNO_API_URL    api-gateway base URL (default http://localhost:8080)
-  ZUNO_AUTH_TOKEN bearer token (M1 dev mode accepts any non-empty value)
-  ZUNO_DEFAULT_REPO fallback repo URL when --repo isn't passed
+  ZUNO_AUTH_TOKEN bearer token (dev mode accepts any non-empty value)
+
+note:
+  Cloning a repo is the agent's job — put the URL in the prompt:
+    zuno run "Clone https://github.com/foo/bar and fix the failing test"
+  Credentials reach the sandbox via the org-secrets store (set via
+  POST /api/secrets when M2 #47 lands; until then dev/single-user can
+  use SANDBOX_ENV_PASSTHROUGH on the gateway side).
 `;

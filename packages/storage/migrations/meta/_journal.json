@@ -36,6 +36,13 @@
       "when": 1782950500000,
       "tag": "0004_better_auth_fk_alignment",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1783036800000,
+      "tag": "0005_drop_repo_from_workspaces",
+      "breakpoints": true
     }
   ]
 }

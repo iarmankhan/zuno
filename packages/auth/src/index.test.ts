@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { repoId } from '@zuno/shared';
 import {
   DEV_ORG_ID,
   DEV_USER_ID,
   authenticate,
   authorize,
-  canAccessRepo,
   verifyInternalToken,
 } from './index.js';
 
@@ -49,19 +47,6 @@ describe('M1 auth stub', () => {
       );
       expect(r.isOk()).toBe(true);
       if (r.isOk()) expect(r.value.allow).toBe(true);
-    });
-  });
-
-  describe('canAccessRepo', () => {
-    it('returns ok(true) for any repo permission in M1', async () => {
-      const r = await canAccessRepo(
-        { kind: 'user', userId: DEV_USER_ID },
-        repoId('00000000-0000-7000-8000-000000000099'),
-        'write',
-        {},
-      );
-      expect(r.isOk()).toBe(true);
-      if (r.isOk()) expect(r.value).toBe(true);
     });
   });
 

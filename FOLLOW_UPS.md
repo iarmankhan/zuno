@@ -53,12 +53,11 @@ The `posttooluse-validate: ai-sdk` hook flags `CoreMessage` imports as deprecate
 
 ## POST /agent/runs workspace provisioning gap
 
-The HTTP route `POST /agent/runs` accepts only `{ prompt, iterationBudget? }`. It does NOT take `repoUrl` / `defaultBranch`, doesn't call `Sandbox.provisionWorkspace` or `Sandbox.createWorkingCopy`, and never sets `working_copy_id` on the created session. The agent loop's `buildToolContext` falls back to the zero-UUID sentinel, which the real Docker sandbox correctly rejects as `not_provisioned`. The live M1 demo bridged this gap manually by pre-creating a session row + working copy out-of-band; that's not viable for real users via CLI → HTTP → agent.
+The original framing of this gap was wrong. It assumed the platform owned cloning + repo concepts and just needed plumbing (`repoUrl`, `defaultBranch`, `gitCloneToken` through Sandbox + Storage). That landed in `98c2aab` (#22 first attempt).
 
-**Trigger:** Start of the first M2 ticket that demands a real CLI → real Anthropic → real Docker → real edited repo path.
-**Action:** Extend `CreateRunRequest` with `repoUrl: string` + `defaultBranch?: string`. In the route: upsert the workspace via `Storage.upsertWorkspace`, call `Sandbox.provisionWorkspace`, then `Sandbox.createWorkingCopy` for the new session, persist via `Storage.createWorkingCopy` and update the session's `working_copy_id`. Failure modes (provisioning timeout, image pull failure, repo clone failure) map to `agent.run.failed { reason: 'sandbox_unrecoverable' }`. Add an e2e test gated by `RUN_REAL_E2E=1` that exercises the full happy path against a real base image + a tiny GitHub-hosted fixture repo.
+**Walked back mid-M2.** The actual resolution: the harness does not know what git is, what GitHub is, or what any specific third-party is. Cloning is a `bash` operation the agent runs against an empty `/workspace`. Credentials reach the container as opaque env vars from the per-org `org_secrets` store (#47). `@zuno/auth.canAccessRepo` deleted. `Sandbox.ProvisionWorkspaceInput` no longer mentions repos. The api-gateway route accepts only `{ prompt, iterationBudget? }` and provisions an empty container.
 
-**(Resolved by `98c2aab` — M2 #22.)**
+**Resolved by:** `98c2aab` (initial implementation, since walked back), the M2 walk-back commit, and `issues/22` (rewritten) + `issues/47-org-secrets-and-env-passthrough.md`.
 
 ## Better Auth integration nuances surfaced during M2 #27 attempt
 

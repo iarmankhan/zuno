@@ -3,8 +3,6 @@ import { sessionId, workingCopyId, type WorkingCopyId } from '@zuno/shared';
 import type { ConformanceContext, ConformanceFactory } from './index.js';
 import type { Sandbox } from '../interface/index.js';
 
-const SEED_FILE = 'README.md';
-
 export function runSandboxBehaviorConformance(factory: ConformanceFactory): void {
   describe('Sandbox conformance: behavior', () => {
     let ctx: ConformanceContext;
@@ -35,11 +33,20 @@ export function runSandboxBehaviorConformance(factory: ConformanceFactory): void
       await ctx.teardown();
     });
 
-    it('1. provision → snapshot → createWorkingCopy → readFile of seed file', async () => {
+    it('1. provision → createWorkingCopy → /workspace exists and is empty', async () => {
       const id = await newWorkingCopy();
-      const r = await sandbox.readFile(id, { path: SEED_FILE });
+      // Workspace starts empty — the harness no longer seeds anything. Agent
+      // populates via bash.
+      const r = await sandbox.exec(
+        id,
+        { command: 'ls -A /workspace | wc -l' },
+        new AbortController().signal,
+      );
       expect(r.isOk()).toBe(true);
-      if (r.isOk()) expect(r.value.content.length).toBeGreaterThan(0);
+      if (r.isOk()) {
+        expect(r.value.exitCode).toBe(0);
+        expect(r.value.stdout.trim()).toBe('0');
+      }
     });
 
     it('2. writeFile then readFile roundtrip', async () => {
@@ -197,7 +204,7 @@ export function runSandboxBehaviorConformance(factory: ConformanceFactory): void
       const idx = liveCopies.indexOf(id);
       if (idx !== -1) liveCopies.splice(idx, 1);
 
-      const r = await sandbox.readFile(id, { path: SEED_FILE });
+      const r = await sandbox.readFile(id, { path: 'note.txt' });
       expect(r.isErr()).toBe(true);
       if (r.isErr()) expect(r.error.kind).toBe('not_provisioned');
     });
@@ -210,7 +217,7 @@ export function runSandboxBehaviorConformance(factory: ConformanceFactory): void
 
     it('not_provisioned for a synthetic working copy id', async () => {
       const r = await sandbox.readFile(workingCopyId('00000000-0000-0000-0000-000000000000'), {
-        path: SEED_FILE,
+        path: 'note.txt',
       });
       expect(r.isErr()).toBe(true);
       if (r.isErr()) expect(r.error.kind).toBe('not_provisioned');
