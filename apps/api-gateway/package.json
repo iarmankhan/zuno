@@ -28,6 +28,7 @@
     "@zuno/shared": "workspace:*",
     "@zuno/skills": "workspace:*",
     "@zuno/storage": "workspace:*",
+    "ai": "4.3.19",
     "hono": "^4.6.0",
     "neverthrow": "^8.1.0",
     "zod": "^3.23.0"

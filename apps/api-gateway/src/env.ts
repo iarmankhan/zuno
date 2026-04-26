@@ -1,21 +1,53 @@
 import { z } from 'zod';
 
-const EnvSchema = z.object({
-  DATABASE_URL: z.string().min(1),
-  BETTER_AUTH_SECRET: z.string().min(1),
-  BETTER_AUTH_URL: z.string().url(),
-  LANGFUSE_HOST: z.string().url().optional(),
-  LANGFUSE_PUBLIC_KEY: z.string().min(1).optional(),
-  LANGFUSE_SECRET_KEY: z.string().min(1).optional(),
-  MODEL_PROVIDER: z.enum(['anthropic']).default('anthropic'),
-  MODEL_ID: z.string().min(1),
-  MODEL_API_KEY: z.string().min(1),
-  SANDBOX_KIND: z.enum(['local-docker']).default('local-docker'),
-  SANDBOX_BASE_IMAGE: z.string().default('node:22-bookworm'),
-  CRON_INTERNAL_TOKEN: z.string().min(1),
-  ZUNO_DEV_AUTH_BYPASS: z.string().optional(),
-  PORT: z.coerce.number().int().positive().default(8080),
-});
+const EnvSchema = z
+  .object({
+    DATABASE_URL: z.string().min(1),
+    BETTER_AUTH_SECRET: z.string().min(1),
+    BETTER_AUTH_URL: z.string().url(),
+    LANGFUSE_HOST: z.string().url().optional(),
+    LANGFUSE_PUBLIC_KEY: z.string().min(1).optional(),
+    LANGFUSE_SECRET_KEY: z.string().min(1).optional(),
+    MODEL_PROVIDER: z
+      .enum(['anthropic', 'anthropic-vertex', 'gemini-vertex', 'openai'])
+      .default('anthropic'),
+    MODEL_ID: z.string().min(1),
+    // For 'anthropic' and 'openai': required.
+    // For 'anthropic-vertex' and 'gemini-vertex': not used; auth via GCP creds.
+    MODEL_API_KEY: z.string().min(1).optional(),
+    // GCP creds for vertex providers.
+    GCP_PROJECT: z.string().min(1).optional(),
+    GCP_LOCATION: z.string().min(1).optional(),
+    GCP_SERVICE_ACCOUNT_KEY: z.string().min(1).optional(),
+    // OpenAI extras (Azure OpenAI / proxies).
+    OPENAI_BASE_URL: z.string().url().optional(),
+    OPENAI_ORG_ID: z.string().min(1).optional(),
+    SANDBOX_KIND: z.enum(['local-docker']).default('local-docker'),
+    SANDBOX_BASE_IMAGE: z.string().default('node:22-bookworm'),
+    CRON_INTERNAL_TOKEN: z.string().min(1),
+    ZUNO_DEV_AUTH_BYPASS: z.string().optional(),
+    PORT: z.coerce.number().int().positive().default(8080),
+  })
+  .superRefine((env, ctx) => {
+    if (env.MODEL_PROVIDER === 'anthropic' || env.MODEL_PROVIDER === 'openai') {
+      if (env.MODEL_API_KEY === undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['MODEL_API_KEY'],
+          message: `MODEL_API_KEY is required when MODEL_PROVIDER='${env.MODEL_PROVIDER}'`,
+        });
+      }
+    }
+    if (env.MODEL_PROVIDER === 'anthropic-vertex' || env.MODEL_PROVIDER === 'gemini-vertex') {
+      if (env.GCP_PROJECT === undefined || env.GCP_LOCATION === undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['GCP_PROJECT'],
+          message: `GCP_PROJECT and GCP_LOCATION are required when MODEL_PROVIDER='${env.MODEL_PROVIDER}'`,
+        });
+      }
+    }
+  });
 
 export type Env = z.infer<typeof EnvSchema>;
 

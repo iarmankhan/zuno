@@ -5,7 +5,13 @@ import type {
   LanguageModelV1CallOptions,
   LanguageModelV1StreamPart,
 } from '@ai-sdk/provider';
-import { callModel, generateOnce } from './model.js';
+import {
+  callModel,
+  createAnthropicVertexModel,
+  createGeminiVertexModel,
+  createOpenAIModel,
+  generateOnce,
+} from './model.js';
 
 const FAST_RETRY = { maxAttempts: 3, baseDelayMs: 1, maxDelayMs: 5 };
 
@@ -257,5 +263,53 @@ describe('classifier integration', () => {
     );
     expect(result.text).toBe('done');
     expect(attempts).toBe(2);
+  });
+});
+
+describe('provider factories', () => {
+  // These tests verify each factory returns a working LanguageModelV1
+  // shape — `specificationVersion: 'v1'`, callable doStream/doGenerate. We
+  // cannot exercise real API calls without credentials; smoke tests against
+  // real providers are gated by `RUN_REAL_PROVIDER=1` and live in the e2e
+  // suite (TODO once #38–#40 e2e lands).
+
+  it('createAnthropicVertexModel returns a v1 LanguageModel', () => {
+    const model = createAnthropicVertexModel({
+      modelId: 'claude-sonnet-4-5@20250929',
+      project: 'test-project',
+      location: 'us-east5',
+    });
+    expect(model.specificationVersion).toBe('v1');
+    expect(typeof model.doStream).toBe('function');
+    expect(typeof model.doGenerate).toBe('function');
+  });
+
+  it('createGeminiVertexModel returns a v1 LanguageModel', () => {
+    const model = createGeminiVertexModel({
+      modelId: 'gemini-2.0-flash-001',
+      project: 'test-project',
+      location: 'us-central1',
+    });
+    expect(model.specificationVersion).toBe('v1');
+    expect(typeof model.doStream).toBe('function');
+  });
+
+  it('createOpenAIModel returns a v1 LanguageModel', () => {
+    const model = createOpenAIModel({
+      modelId: 'gpt-4o',
+      apiKey: 'sk-test',
+    });
+    expect(model.specificationVersion).toBe('v1');
+    expect(typeof model.doStream).toBe('function');
+  });
+
+  it('createOpenAIModel accepts baseUrl + organization for Azure / proxies', () => {
+    const model = createOpenAIModel({
+      modelId: 'gpt-4o',
+      apiKey: 'sk-test',
+      baseUrl: 'https://my-azure.openai.azure.com/v1',
+      organization: 'org-x',
+    });
+    expect(model.specificationVersion).toBe('v1');
   });
 });
