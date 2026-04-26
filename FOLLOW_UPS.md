@@ -57,3 +57,18 @@ The HTTP route `POST /agent/runs` accepts only `{ prompt, iterationBudget? }`. I
 
 **Trigger:** Start of the first M2 ticket that demands a real CLI → real Anthropic → real Docker → real edited repo path.
 **Action:** Extend `CreateRunRequest` with `repoUrl: string` + `defaultBranch?: string`. In the route: upsert the workspace via `Storage.upsertWorkspace`, call `Sandbox.provisionWorkspace`, then `Sandbox.createWorkingCopy` for the new session, persist via `Storage.createWorkingCopy` and update the session's `working_copy_id`. Failure modes (provisioning timeout, image pull failure, repo clone failure) map to `agent.run.failed { reason: 'sandbox_unrecoverable' }`. Add an e2e test gated by `RUN_REAL_E2E=1` that exercises the full happy path against a real base image + a tiny GitHub-hosted fixture repo.
+
+**(Resolved by `98c2aab` — M2 #22.)**
+
+## Better Auth integration nuances surfaced during M2 #27 attempt
+
+Started #27 (Better Auth email/password + organization + api-key) and surfaced several issues that need a focused session to resolve cleanly:
+
+1. **Version skew between `better-auth` and `@better-auth/cli`.** `better-auth@1.6.x` extracted `apiKey` into a separate `@better-auth/api-key` package, but `@better-auth/cli@1.4.22` (latest stable; 1.5/1.6 are beta) still expects everything bundled. Pinning `better-auth@1.4.22` works but means we miss bugfixes in 1.6.x. Need a decision: pin to 1.4.22 stable OR upgrade to the 1.5/1.6 beta CLI. This affects the migration tooling story.
+2. **`@better-auth/cli generate` requires a live database.** "Failed to initialize database adapter" when pointed at a stub URL. The schema generation path needs either testcontainers in the dev loop or a different approach (read the SQL out of `better-auth/db/migration` directly via a custom script).
+3. **Bridging Better Auth's string `user.id`** (cuid/nanoid generated at runtime) **to our branded `UserId` (UUID)** is a design call. Two paths: (a) make Better Auth use UUIDs by configuring `advanced.database.generateId` to return UUIDs; (b) keep Better Auth's IDs as opaque strings and store them in our domain tables as a separate `auth_user_id` column. Option (a) is cleaner for FK consistency.
+4. **Migration ordering.** Better Auth's tables have FKs we want our domain tables to reference (e.g., `agent_sessions.actor_id → users.id`). Today our drizzle migrations don't FK to non-existent tables — when Better Auth's `users` table lands, do we add the FK constraint via a new drizzle migration? Or accept the soft FK indefinitely?
+5. **CLI runtime is awkward in the worktree.** Working directory shifted to `packages/auth/` to find `auth.config.ts`; the CLI uses `c12` to load the config, which compiles via `jiti` and has its own module resolution that disagrees with pnpm's hoisting in some cases.
+
+**Trigger:** Resume of M2 #27 in a focused session.
+**Action:** Decide (1) pin vs upgrade for Better Auth + CLI; (2) live-DB-required generation strategy (likely: a `tools/generate-better-auth-schema.ts` script that boots testcontainers, runs the CLI via subprocess, extracts the SQL); (3) UUID-id strategy via `advanced.database.generateId`; (4) FK migration plan post-#27. Then implement per `issues/27-better-auth-full.md`.

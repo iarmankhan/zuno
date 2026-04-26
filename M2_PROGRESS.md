@@ -27,6 +27,17 @@ Append-only log of M2 ticket completion as Claude Code executes `M2_BREAKDOWN.md
 
 ---
 
+## #27 — Better Auth (email/password + org + api-key) — PARKED
+
+- **SHAs:** none
+- **Status:** parked (not blocked, but needs a focused session)
+- **Summary:** Started the Better Auth integration after user descoped SSO. Surfaced four integration nuances (version skew between `better-auth` 1.6.x and `@better-auth/cli` 1.4.22; live-DB requirement for schema generation; bridging Better Auth's string `user.id` to our branded `UserId` UUID; FK-migration ordering vs domain tables). Filed all four under `FOLLOW_UPS.md` "Better Auth integration nuances" with explicit decision points. Issue scope already revised to drop SSO (descoped to M3). No code landed; `packages/auth/package.json` reverted to M1 state.
+- **Flags for review:**
+  - **Decision needed before resuming:** (1) pin `better-auth@1.4.22` vs adopt `1.6.x` + `@better-auth/api-key` separate package; (2) live-DB-required schema-generation strategy; (3) UUID-id strategy; (4) FK migration plan.
+  - **Continuing autonomously with #23, #37, #24** in this session; #27 picks up next focused session.
+
+---
+
 ## #22 — api-gateway workspace provisioning
 
 - **SHAs:** 98c2aab

@@ -108,10 +108,11 @@ Every M2 issue references at least one PRD user story. New M2 user stories that 
 - Stories 40, 41, 42, 43, 44 (customer org) — covered by auth/compliance/multi-tenant tickets.
 - Stories 45, 47, 48, 49, 50 (agent capabilities) — covered.
 
-Stories explicitly deferred to M3 per TECH_SPEC §M3:
+Stories explicitly deferred to M3 per TECH_SPEC §M3 (and adjustments since this breakdown was first drafted):
 - 22 (review skill drafts) — Layer 2b is M3
 - 24 (org spending alerts) — Org-level budget enforcement is M3 explicitly
 - 25 (org-wide pause) — admin governance UI is M3
+- 27 (existing SSO federation) — **descoped from #27 mid-M2** at user direction; email/password covers the launch cohort. SSO/OIDC plugin lands in M3.
 - 30 (PR-triggered runs) — inbound webhooks are M3
 - 9 (clarify tool) — interrupt/clarify primitives mentioned in TECH_SPEC §10 file tree but no M2 ticket here; may surface in early M3 or be addressed mid-M2 if cohort demands it.
 
