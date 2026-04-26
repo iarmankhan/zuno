@@ -41,14 +41,18 @@ Append-only log of M2 ticket completion as Claude Code executes `M2_BREAKDOWN.md
 
 ---
 
-## #27 — Better Auth (email/password + org + api-key) — PARKED
+## #27 — Better Auth (email/password + org + api-key)
 
-- **SHAs:** none
-- **Status:** parked (not blocked, but needs a focused session)
-- **Summary:** Started the Better Auth integration after user descoped SSO. Surfaced four integration nuances (version skew between `better-auth` 1.6.x and `@better-auth/cli` 1.4.22; live-DB requirement for schema generation; bridging Better Auth's string `user.id` to our branded `UserId` UUID; FK-migration ordering vs domain tables). Filed all four under `FOLLOW_UPS.md` "Better Auth integration nuances" with explicit decision points. Issue scope already revised to drop SSO (descoped to M3). No code landed; `packages/auth/package.json` reverted to M1 state.
+- **SHAs:** 076f138
+- **Status:** done
+- **Summary:** Real Better Auth integration replaces the M1 dev-bypass-only stub. All four prior nuances resolved per advisor review: pinned to `better-auth@1.4.22` + `@better-auth/cli@1.4.22`, schema gen via `tools/generate-better-auth-schema.ts` (boots testcontainers + runs CLI subprocess), UUID ids via `advanced.database.generateId`, FK alignment migration `0004` drops BA's intra-schema FKs, ALTERs id columns text→uuid, recreates the FKs, seeds dev sentinels so dev-bypass keeps working, then adds deferred FK constraints from domain tables to `user` + `organization`. SSO descoped to M3. authenticate() supports api-key (via apiKey plugin's verifyApiKey) → service_account Identity; session bearer → user Identity; dev-bypass preserved. api-gateway mounts BA's HTTP handler at `/api/auth/*`. New 5-spec integration test `tests/e2e/src/better-auth.test.ts`. 210 tests across 9 packages.
 - **Flags for review:**
-  - **Decision needed before resuming:** (1) pin `better-auth@1.4.22` vs adopt `1.6.x` + `@better-auth/api-key` separate package; (2) live-DB-required schema-generation strategy; (3) UUID-id strategy; (4) FK migration plan.
-  - **Continuing autonomously with #23, #37, #24** in this session; #27 picks up next focused session.
+  - **Migration 0004 is destructive on populated databases.** The text→uuid type change + FK-drop-and-recreate sequence assumes an empty database. For a real production rollout (none yet), data migration would need: insert dev rows BEFORE altering types, copy text-id values into a uuid column, then swap. M2 ships fresh from this point.
+  - **No `service_accounts` table.** Per the brief's apiKey plugin path: service-account `Identity.serviceAccountId` is the apiKey row's id; orgId comes from `apiKey.metadata.orgId` (set when an admin provisions the key). When real service-account UX lands (admin dashboard creating SAs), it'll write that metadata field.
+  - **Org bootstrap UX is missing.** A user who signs up has no active org until they explicitly create one (organization plugin's `/api/auth/organization/create`). `authenticate` returns `invalid_token` for users without an active org. The web dashboard (#34) is responsible for this UX.
+  - **`auth.api.getSession` reads the bearer from the Authorization header**, so the existing route's bearer extraction continues to work without change. Cookie-based sessions also work via the `/api/auth/*` mount.
+  - **`createBetterAuthInstance` adds `close()`** to the returned instance for clean test teardown. Production callers should also call `close()` on shutdown to avoid leaked pg connections; documented in compose.ts (server.ts could be extended to await it during SIGINT — minor follow-up).
+  - **Hooks misfire `PrismaNeon expects a connection config object`** every time we touch a file with `new Pool(...)`. Project uses raw `pg`, not Prisma/Neon. Confirmed across all six BA-related edits this commit.
 
 ---
 
