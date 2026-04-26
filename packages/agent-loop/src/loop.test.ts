@@ -33,6 +33,7 @@ import type {
 import type { Sandbox, SandboxError } from '@zuno/sandbox/interface';
 import type { MemoryProvider } from '@zuno/memory/interface';
 import type { SkillRepository } from '@zuno/skills/interface';
+import type { SkillSummary } from '@zuno/shared';
 import { classifyStreamError, createAgentLoop } from './loop.js';
 import type { AgentLoopDeps } from './deps.js';
 
@@ -560,6 +561,60 @@ describe('runTurn', () => {
     // Original error message lands in agent_sessions.end_reason for debugging.
     const sess = storage.sessions.get(sid);
     expect(sess?.endReason).toContain('rate limit exceeded');
+  });
+
+  it('always-loaded skills are concatenated into the system prompt at session start', async () => {
+    const sid = await seed(storage, 'do the thing');
+    const alwaysLoaded: SkillSummary = {
+      name: 'org-rules',
+      description: 'always-loaded org rules',
+      category: 'governance',
+      disabledForModelInvocation: false,
+      alwaysLoaded: true,
+      source: 'org',
+    };
+    const stubSkillsWithAlwaysLoaded: SkillRepository = {
+      list: () => Promise.resolve(ok([alwaysLoaded])),
+      load: (_s, name) =>
+        name === 'org-rules'
+          ? Promise.resolve(
+              ok({
+                frontmatter: {
+                  name: 'org-rules',
+                  description: 'always-loaded',
+                  always_loaded: true,
+                },
+                body: 'ALWAYS_LOADED_BODY_MARKER',
+                skillDir: '/tmp',
+                supportingFiles: [],
+                source: 'org',
+              }),
+            )
+          : Promise.resolve(err({ kind: 'not_found', name })),
+      loadSupporting: () => Promise.resolve(ok('')),
+    };
+
+    let capturedPrompt: unknown = null;
+    const model = makeMockModel({
+      doStream: (args) => {
+        capturedPrompt = args.prompt;
+        return Promise.resolve(streamOf({ type: 'text-delta', textDelta: 'ok' }, finishStop));
+      },
+    });
+
+    const deps: AgentLoopDeps = {
+      storage,
+      sandbox,
+      memory,
+      skills: stubSkillsWithAlwaysLoaded,
+      model,
+    };
+    const r = await createAgentLoop(deps).runTurn({ sessionId: sid });
+    expect(r.isOk()).toBe(true);
+
+    const promptStr = JSON.stringify(capturedPrompt);
+    expect(promptStr).toContain('ALWAYS_LOADED_BODY_MARKER');
+    expect(promptStr).toContain('Always-loaded skills');
   });
 });
 

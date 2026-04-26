@@ -2,10 +2,13 @@ import { err, ok, type Result } from 'neverthrow';
 import {
   messageId as brandMessageId,
   sessionId as brandSessionId,
+  userId as brandUserId,
   type AgentEvent,
   type FailureReason,
   type SessionId,
 } from '@zuno/shared';
+
+const SERVICE_ACCOUNT_USER_SENTINEL = brandUserId('00000000-0000-0000-0000-000000000000');
 import type { AgentLoopDeps } from './deps.js';
 import { Budget, type BudgetState } from './budget.js';
 import { compactIfNeeded, splitSession } from './compaction.js';
@@ -16,6 +19,7 @@ import { callModel } from './model.js';
 import {
   buildAiSdkToolRegistry,
   buildToolContext,
+  loadAlwaysLoadedSkillsBlock,
   loadCoreMessages,
   loadSession,
   SYSTEM_PROMPT,
@@ -133,9 +137,24 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
       }
 
       const messages = compaction.kind === 'compacted' ? compaction.messages : rawMessages;
+      const skillScope = {
+        orgId: session.orgId,
+        userId:
+          session.actor.kind === 'user'
+            ? session.actor.userId
+            : SERVICE_ACCOUNT_USER_SENTINEL,
+        repoId: null,
+      };
+      const alwaysLoadedBlock = await loadAlwaysLoadedSkillsBlock(deps.skills, skillScope);
+      const baseSystemMessages: { readonly role: 'system'; readonly content: string }[] = [
+        { role: 'system', content: SYSTEM_PROMPT },
+      ];
+      if (alwaysLoadedBlock.length > 0) {
+        baseSystemMessages.push({ role: 'system', content: alwaysLoadedBlock });
+      }
       const systemMessages = isGraceTurn
         ? [
-            { role: 'system' as const, content: SYSTEM_PROMPT },
+            ...baseSystemMessages,
             {
               role: 'system' as const,
               content:
@@ -143,7 +162,7 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
             },
             ...messages,
           ]
-        : [{ role: 'system' as const, content: SYSTEM_PROMPT }, ...messages];
+        : [...baseSystemMessages, ...messages];
 
       const tools = createBuiltinTools(deps.sandbox, deps.skills, deps.storage);
       const toolRegistry = buildAiSdkToolRegistry(tools);

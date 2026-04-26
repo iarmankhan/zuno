@@ -5,12 +5,39 @@ import {
   type ToolContext,
 } from '@zuno/shared';
 import type { Message, Session, Storage } from '@zuno/storage/interface';
+import type { SkillRepository, SkillScope } from '@zuno/skills/interface';
 
 export const SYSTEM_PROMPT = `You are Zuno, a coding agent that works inside a sandboxed Docker workspace.
 You have a small set of built-in tools (read, write, edit, bash, fetch, glob, load_skill).
 Use them to inspect and edit code, run tests, and iterate.
 When the task is complete, reply with a final message describing what you did and stop calling tools.
 Be terse. Commit your changes via the bash tool when finished.`;
+
+/**
+ * Concatenate the bodies of every always-loaded skill in the given scope
+ * into a single system-prompt block, separated by skill-name headers.
+ * Returns the empty string when no always-loaded skills are present.
+ *
+ * Bundled `org-rules` is the canonical example — its body lands in every
+ * session's system prompt without an explicit `load_skill` call.
+ */
+export async function loadAlwaysLoadedSkillsBlock(
+  skills: SkillRepository,
+  scope: SkillScope,
+): Promise<string> {
+  const list = await skills.list(scope);
+  if (!list.isOk()) return '';
+  const alwaysLoaded = list.value.filter((s) => s.alwaysLoaded);
+  if (alwaysLoaded.length === 0) return '';
+  const sections: string[] = [];
+  for (const summary of alwaysLoaded) {
+    const loaded = await skills.load(scope, summary.name);
+    if (!loaded.isOk()) continue;
+    sections.push(`## ${summary.name}\n\n${loaded.value.body}`);
+  }
+  if (sections.length === 0) return '';
+  return `# Always-loaded skills\n\n${sections.join('\n\n---\n\n')}`;
+}
 
 export async function loadSession(
   storage: Storage,

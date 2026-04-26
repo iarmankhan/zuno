@@ -315,12 +315,35 @@ describe('createFsSkillRepository', () => {
       expect(list.isOk()).toBe(true);
       if (list.isOk()) {
         const names = list.value.map((s) => s.name).sort();
-        expect(names).toEqual(['dispatch-plan', 'git', 'journal-this', 'memory', 'npm']);
+        expect(names).toEqual([
+          'dispatch-plan',
+          'git',
+          'journal-this',
+          'memory',
+          'npm',
+          'org-rules',
+        ]);
       }
-      for (const name of ['git', 'npm', 'journal-this', 'memory', 'dispatch-plan']) {
+      for (const name of ['git', 'npm', 'journal-this', 'memory', 'dispatch-plan', 'org-rules']) {
         const loaded = await repo.load(env.scope, name);
         expect(loaded.isOk()).toBe(true);
       }
+    });
+
+    it('org-rules carries always_loaded: true; other bundled skills do not', async () => {
+      const workspaceRoot = join(import.meta.dirname, '..', '..', '..', '..');
+      const bundledConfig: FsSkillRepositoryConfig = {
+        orgSkillsRoot: join(workspaceRoot, 'skills'),
+        userSkillsRoot: join(env.root, 'user-skills'),
+        repoSkillsRoot: join(env.root, 'repo-skills', '.zuno', 'skills'),
+      };
+      const repo = createFsSkillRepository(bundledConfig);
+      const list = await repo.list(env.scope);
+      if (!list.isOk()) throw new Error('list failed');
+      const orgRules = list.value.find((s) => s.name === 'org-rules');
+      expect(orgRules?.alwaysLoaded).toBe(true);
+      const git = list.value.find((s) => s.name === 'git');
+      expect(git?.alwaysLoaded).toBe(false);
     });
   });
 

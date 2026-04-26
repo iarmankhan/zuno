@@ -148,6 +148,7 @@ export function createFsSkillRepository(config: FsSkillRepositoryConfig): SkillR
           description: fm.description,
           category: fm.category ?? null,
           disabledForModelInvocation: false,
+          alwaysLoaded: fm.always_loaded === true,
           source: loaded.value.source,
         });
       }

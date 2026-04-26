@@ -13,6 +13,27 @@ describe('Postgres Storage', () => {
     container = await new PostgreSqlContainer('postgres:16-alpine').start();
     connectionString = container.getConnectionUri();
     await applyMigrations({ connectionString });
+    // Seed the user/org rows the conformance fixtures expect. Migration
+    // 0004 already inserts the dev sentinels (org=...002, user=...001);
+    // these are the additional fixture UUIDs the conformance suites use.
+    const seedPool = new Pool({ connectionString });
+    try {
+      await seedPool.query(
+        `INSERT INTO "organization" ("id", "name", "slug", "createdAt")
+         VALUES ('00000000-0000-7000-8000-000000000001', 'Test Org A', 'test-org-a', now())
+         ON CONFLICT ("id") DO NOTHING`,
+      );
+      await seedPool.query(
+        `INSERT INTO "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt")
+         VALUES
+           ('00000000-0000-7000-8000-000000000002', 'Test User Conformance', 'conformance@zuno.local', true, now(), now()),
+           ('00000000-0000-7000-8000-000000000010', 'Test User A', 'a@zuno.local', true, now(), now()),
+           ('00000000-0000-7000-8000-000000000011', 'Test User B', 'b@zuno.local', true, now(), now())
+         ON CONFLICT ("id") DO NOTHING`,
+      );
+    } finally {
+      await seedPool.end();
+    }
   }, 90_000);
 
   afterAll(async () => {
