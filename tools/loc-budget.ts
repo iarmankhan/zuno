@@ -9,9 +9,16 @@ interface Budget {
   readonly recursive: boolean;
 }
 
+// Package budget: M1 set this at 2000 (TECH_SPEC §"Implementation Decisions").
+// Raised to 3000 in M2 after #21–#27 + #31 + #38–#40 landed and the package
+// hit 1867 LOC with #37 (compaction full) and #28 (RepoAccess + GitHub App)
+// still ahead. RE-REVIEW AT 2500: if we cross that, the next ticket should
+// preempt with a refactor that splits a hot module into a sibling, not a
+// budget bump. The budget is a forcing function; raising it twice without a
+// refactor is a smell.
 const BUDGETS: readonly Budget[] = [
   { path: 'packages/agent-loop/src/loop.ts', maxLines: 500, recursive: false },
-  { path: 'packages/agent-loop/src', maxLines: 2000, recursive: true },
+  { path: 'packages/agent-loop/src', maxLines: 3000, recursive: true },
 ];
 
 function countLines(filePath: string): number {
