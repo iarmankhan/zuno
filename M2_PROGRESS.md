@@ -14,6 +14,27 @@ Append-only log of M2 ticket completion as Claude Code executes `M2_BREAKDOWN.md
 
 ---
 
+## Walk-back: drop git/repo concepts from harness
+
+- **SHAs:** `ad68323` (the diff), `eba11e4` (cleanup of accidentally-committed submodule)
+- **Status:** done — net negative (-188 LOC)
+- **Summary:** The previous design plumbed `repoUrl` / `defaultBranch` / `gitCloneToken` through the API → Sandbox → Storage chain (M2 #22 first attempt, `98c2aab`) and was about to add a RepoAccess plugin. Walked back: the harness must not know what git is. Cloning is a `bash` operation the agent runs against an empty `/workspace`. Credentials reach the container as opaque env vars from the per-org `org_secrets` store — landing as #47 next.
+  - `Sandbox.ProvisionWorkspaceInput` reduced to optional `baseImage`. No more `orgId` / `repoId` / `gitRemote` / `defaultBranch` / `gitCloneToken`.
+  - `Sandbox.CreateWorkingCopyInput` gained `env?: Record<string, string>` for opaque passthrough; local-docker driver wires it via `docker run -e`.
+  - `@zuno/sandbox-local-docker.provisionWorkspace`: no more `git clone`. The base snapshot is just the configured base image.
+  - `@zuno/sandbox-local-docker.createWorkingCopy`: container starts with `/workspace` empty.
+  - `@zuno/auth.canAccessRepo`: deleted entirely. Repo access is the git host's responsibility.
+  - `apps/api-gateway`: `repo-id.ts` + test deleted. `CreateRunRequest` is `.strict()` `{ prompt, iterationBudget? }`. Provisioning chain simplified — empty working copy, env map empty until #47.
+  - `apps/cli`: `--repo` / `--branch` deprecated (one-time message via stderr); `ZUNO_DEFAULT_REPO` env removed.
+  - `tests/e2e/fixtures/sample-repo/`: deleted. The DoD scripted model now seeds files inline via `bash` before reading them — proves the empty-workspace flow.
+  - `Storage.Workspace.repoId` → `RepoId | null`. `getWorkspace(orgId, sandboxKind)` replaces `(orgId, repoId)`. Migration `0005_drop_repo_from_workspaces.sql` makes `repo_id` nullable + swaps the unique index from `(org_id, repo_id)` to `(org_id, sandbox_kind)`. Column survives for back-compat; M3 cleanup drops it.
+- **Flags for review:**
+  - **`apps/api-gateway/test` script gained `--passWithNoTests`** because the only file in the package was `repo-id.test.ts` which got deleted. New tests will land in #47 (admin endpoints) — at that point the flag can come off.
+  - **The deprecated `--repo` / `--branch` CLI flags still parse** so existing wrappers don't break; they emit a one-time stderr message pointing at the prompt-based recipe. Removed in M3.
+  - **`Workspace.repoId` is nullable** rather than the column being dropped. M3 follow-up: `0007_drop_workspaces_repo_id.sql` once we're confident no production database carries values that need preserving.
+
+---
+
 ## #21 — storage: workspaces + working copies + memory tables
 
 - **SHAs:** 38206b1
