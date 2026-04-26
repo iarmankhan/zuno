@@ -26,3 +26,16 @@ Append-only log of M2 ticket completion as Claude Code executes `M2_BREAKDOWN.md
   - **Workspace soft-delete** (`deleted_at`) is in the schema but no public method exposes it. Reserved for the GitHub-App retire flow in #28.
 
 ---
+
+## #38 + #39 + #40 — provider factories (anthropic-vertex, gemini-vertex, openai)
+
+- **SHAs:** 6a81dee
+- **Status:** done
+- **Summary:** Three sibling factories to `createAnthropicModel`, all returning `LanguageModelV1` so the agent loop is provider-agnostic. `createAnthropicVertexModel`, `createGeminiVertexModel` (both via `@ai-sdk/google-vertex`), `createOpenAIModel` (via `@ai-sdk/openai`). `env.ts` widens `MODEL_PROVIDER` to four values + adds GCP/OpenAI-specific config; `compose.ts` switches on it. Service-account creds accept JSON literal OR file path. 4 new unit tests covering factory shape (52 total in agent-loop). 182 tests across 8 packages.
+- **Flags for review:**
+  - **Real-provider smoke tests are NOT in this commit.** The factories are wired and unit-tested for shape; live calls against each vendor are gated by `RUN_REAL_PROVIDER=1` and live in #45 (`docs/integrations/<provider>.md`) with copy-pasted output.
+  - **`MODEL_API_KEY` is now `.optional()` at the env layer** with `superRefine` enforcing required-when (anthropic/openai). Existing M1 deployments setting `MODEL_PROVIDER=anthropic` continue to work; new vertex deployments must set `GCP_PROJECT`/`GCP_LOCATION`.
+  - **OpenAI rate-limit shape parity** with Anthropic's classifier was claimed in the issue but NOT verified against real 429 responses (no live calls). The `classifyStreamError` regex matches "rate limit" / "429" / "too many requests" which OpenAI's error messages do contain — this should be re-verified the first time a real OpenAI run produces a rate-limit error in dogfooding.
+  - **Vertex auth fallback to ADC** works when `GCP_SERVICE_ACCOUNT_KEY` is unset (via google-auth-library defaults). Verified by the unit test passing without a key.
+
+---
