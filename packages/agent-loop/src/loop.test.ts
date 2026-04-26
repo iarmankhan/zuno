@@ -110,6 +110,15 @@ function makeInMemoryStorage(): InMemoryStorage {
       sessions.set(id, { ...s, heartbeatAt: at });
       return ok(undefined);
     },
+    setSessionIterations: async (
+      id: SessionId,
+      used: number,
+    ): Promise<Result<void, StorageError>> => {
+      const s = sessions.get(id);
+      if (s === undefined) return err({ kind: 'not_found', resource: 'agent_session', id });
+      sessions.set(id, { ...s, iterationsUsed: used });
+      return ok(undefined);
+    },
     reapStaleSessions: async (
       _thresholdMs: number,
     ): Promise<Result<readonly SessionId[], StorageError>> => ok([]),
@@ -479,6 +488,38 @@ describe('runTurn', () => {
 
     const sess = storage.sessions.get(sid);
     expect(sess?.state.kind).toBe('completed');
+  });
+
+  it('persists iterationsUsed to storage after each turn (budget guard fires after real N turns)', async () => {
+    const sid = await seed(storage, 'multi-turn task', 10);
+    // Each turn returns a tool call (so the loop returns `continue`) so we can
+    // run runTurn multiple times against the same session.
+    const model = makeMockModel({
+      doStream: () =>
+        Promise.resolve(
+          streamOf(
+            { type: 'text-delta', textDelta: 'looking' },
+            {
+              type: 'tool-call',
+              toolCallType: 'function',
+              toolCallId: `tc_${String(Math.random()).slice(2, 8)}`,
+              toolName: 'glob',
+              args: JSON.stringify({ pattern: '*.ts' }),
+            },
+            finishToolCalls,
+          ),
+        ),
+    });
+
+    const loop = loopWith(model);
+    for (let i = 0; i < 3; i++) {
+      const r = await loop.runTurn({ sessionId: sid });
+      if (!r.isOk()) throw new Error(`turn ${String(i)}: ${JSON.stringify(r.error)}`);
+      expect(r.value.outcome.kind).toBe('continue');
+    }
+
+    const sess = storage.sessions.get(sid);
+    expect(sess?.iterationsUsed).toBe(3);
   });
 
   it('stream error with rate-limit message → agent.run.failed { reason: rate_limited, retryEligible: true }', async () => {

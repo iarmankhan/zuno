@@ -191,6 +191,28 @@ function makeStorage(executor: Executor): Storage {
       }
     },
 
+    async setSessionIterations(id: SessionId, used: number): Promise<Result<void, StorageError>> {
+      if (!Number.isInteger(used) || used < 0) {
+        return err({
+          kind: 'invariant_violation',
+          reason: `iterationsUsed must be a non-negative integer, got ${String(used)}`,
+        });
+      }
+      try {
+        const result = await exec(
+          executor,
+          `UPDATE agent_sessions SET iterations_used = $1 WHERE id = $2 RETURNING id`,
+          [used, id],
+        );
+        if (result.rows.length === 0) {
+          return err({ kind: 'not_found', resource: 'agent_session', id });
+        }
+        return ok(undefined);
+      } catch (e) {
+        return err(unavailable(e));
+      }
+    },
+
     async reapStaleSessions(thresholdMs: number): Promise<Result<readonly SessionId[], StorageError>> {
       try {
         // Find running sessions whose heartbeat is older than threshold and

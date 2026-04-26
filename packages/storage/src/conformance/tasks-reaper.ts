@@ -119,6 +119,34 @@ export function runTasksReaperConformance(factory: ConformanceFactory): void {
       }
     });
 
+    it('3a. setSessionIterations persists iterationsUsed across getSession calls', async () => {
+      const sid = await fixtureSession();
+      const r = await storage.setSessionIterations(sid, 7);
+      expect(r.isOk()).toBe(true);
+
+      const fetched = await storage.getSession(sid);
+      if (fetched.isOk()) {
+        expect(fetched.value.iterationsUsed).toBe(7);
+      } else {
+        throw new Error('getSession failed');
+      }
+
+      const r2 = await storage.setSessionIterations(sid, 12);
+      expect(r2.isOk()).toBe(true);
+      const fetched2 = await storage.getSession(sid);
+      if (fetched2.isOk()) {
+        expect(fetched2.value.iterationsUsed).toBe(12);
+      }
+    });
+
+    it('3b. setSessionIterations rejects negative or non-integer values', async () => {
+      const sid = await fixtureSession();
+      const neg = await storage.setSessionIterations(sid, -1);
+      expect(neg.isErr()).toBe(true);
+      const frac = await storage.setSessionIterations(sid, 1.5);
+      expect(frac.isErr()).toBe(true);
+    });
+
     it('4 + 5. reapStaleSessions returns running sessions past threshold and marks them worker_lost', async () => {
       const stale = await fixtureSession();
       const fresh = await fixtureSession();

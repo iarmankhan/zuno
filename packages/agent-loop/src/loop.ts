@@ -217,6 +217,7 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
       }
 
       budget.consumeIteration();
+      await deps.storage.setSessionIterations(input.sessionId, budget.snapshot().iterationsUsed);
 
       if (isGraceTurn) {
         await deps.storage.updateSessionState(input.sessionId, {

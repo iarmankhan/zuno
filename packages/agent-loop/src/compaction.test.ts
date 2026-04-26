@@ -120,6 +120,7 @@ function makeInMemoryStorage(): InMemoryStorage {
       return ok(undefined);
     },
     setHeartbeat: async () => ok(undefined),
+    setSessionIterations: async () => ok(undefined),
     reapStaleSessions: async () => ok([]),
     appendMessage: async (
       input: AppendMessageInput,

@@ -219,6 +219,7 @@ export interface Storage {
   getSession(id: SessionId): Promise<Result<Session, StorageError>>;
   listSessionsForUser(userId: UserId, opts: ListOpts): Promise<Result<readonly Session[], StorageError>>;
   updateSessionState(id: SessionId, state: SessionState): Promise<Result<void, StorageError>>;
+  setSessionIterations(id: SessionId, used: number): Promise<Result<void, StorageError>>;
   setHeartbeat(id: SessionId, at: Date): Promise<Result<void, StorageError>>;
   reapStaleSessions(thresholdMs: number): Promise<Result<readonly SessionId[], StorageError>>;
 

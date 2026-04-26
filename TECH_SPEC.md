@@ -1061,12 +1061,22 @@ Each milestone has explicit scope (in/out), definition-of-done, and a trigger co
 - **Memory Layer 1 (user prefs):** Hermes-pattern frozen-snapshot at session start, char-bounded, `memory` tool with `add | replace | remove | read | target=user|org`. Threat scanning.
 - **Memory Layer 2a (org curated):** admin-written entries, always-loaded.
 - **Slack via Vercel Chat SDK:** `apps/chat-bot` deployment, `@zuno/chat-bot-glue` package mapping events to threads. JSX cards for plan view. `dedupeTtlMs` tuned for hours-long sessions. `chat_thread_session_map` table.
-- **Web app (read-only first cut):** AI Elements + AI SDK UI. Pages: runs list, run detail (timeline of events), plan view, message history.
+- **Web chat — fork the official Vercel AI Chatbot template** (`vercel/ai-chatbot`) and adapt to our REST + SSE event stream. Don't build chat UI from scratch. The template ships with Next.js + AI SDK UI + AI Elements + Drizzle (matches our stack) and gives us streaming chat, message history, file attachments, auth scaffolding, and dark mode out of the box. Adapt its data model to read our `messages` table (already AI-SDK `UIMessage` shape — should be near-zero conversion). Lift the chat surface; replace its built-in agent with our `POST /agent/runs` + SSE consumption.
+- **Web app dashboard pages added on top of the forked chat shell:** runs list, run detail (timeline of events), plan view.
 - **Org rules** as always-loaded skill.
 - **Multimodal:** image/PDF parts in messages; harness `read` tool extends to attachments; chat surface adapters convert.
 - **Schedules:** `schedules` table, `manage-schedules-self-hosted` skill, internal `/internal/cron/tick` endpoint. Service-account-only identity. Auto-pause after 3 fails. Output destinations.
 - **Compaction full implementation:** auto-compact at 75% threshold + session split via `parent_session_id` chains at hard limits.
-- **BAA confirmed** for every third-party in the request path: Anthropic, sandbox vendor, AWS infra. Documented in `docs/COMPLIANCE.md`.
+- **Model provider matrix — Anthropic direct, Anthropic-on-Vertex, Gemini-on-Vertex, OpenAI.** Each ships as a sibling factory to `createAnthropicModel` in `@zuno/agent-loop/src/model.ts` using the corresponding Vercel AI SDK adapter (`@ai-sdk/anthropic`, `@ai-sdk/google-vertex` with `anthropic.*` and `gemini.*` model IDs, `@ai-sdk/openai`). All return `LanguageModelV1` so the agent loop is provider-agnostic. Why all four:
+  - **Anthropic direct** — primary; lowest latency, fastest model availability
+  - **Anthropic-on-Vertex (Claude via Vertex)** — for customers with GCP commits, GCP-only data residency, or GCP-routed BAA preference
+  - **Gemini-on-Vertex** — alternative for testing and for cost-sensitive customers; meaningful price/perf delta vs Claude
+  - **OpenAI** — for customers standardized on OpenAI; also useful as a sanity-check second-opinion in dev
+  
+  Configuration: `MODEL_PROVIDER=anthropic|anthropic-vertex|gemini-vertex|openai` + provider-specific creds (each documented in `docs/integrations/`). Compile-time selection per deployment; multi-provider routing per-task is still M3+. Vercel AI Gateway as a unified-provider front-end is also M3+ — once we have routing, it becomes the obvious place to plug it in.
+- **Deployment guides — `docs/deploy/`** with one `.md` per target: `vercel.md`, `cloudflare.md`, `aws.md`, `self-host.md`. Each covers: required env vars, infra dependencies (Postgres, sandbox vendor, Langfuse), wiring/secrets, gotchas (e.g., Cloudflare Workers' lack of long-running workers means the cron has to come from Cron Triggers; serverless deployments need the agent loop's yielding pattern, etc.). These earn their place because the open-source positioning is hollow without them.
+- **Third-party setup guides — `docs/integrations/`** with one `.md` per integration: `anthropic.md`, `anthropic-vertex.md`, `gemini-vertex.md`, `openai.md`, `daytona.md` (or sprites), `github-app.md`, `better-auth.md`, `slack.md`, `langfuse.md`. Each covers: account creation, env vars, scopes/permissions, common errors. Rule: any new third-party we adopt at any milestone gets a setup doc as part of that milestone, not as cleanup later.
+- **BAA confirmed** for every third-party in the request path: Anthropic (or Vertex), sandbox vendor, AWS infra. Documented in `docs/COMPLIANCE.md`.
 
 **Out of scope:**
 
@@ -1076,6 +1086,7 @@ Each milestone has explicit scope (in/out), definition-of-done, and a trigger co
 - Org-level budget enforcement (still per-task only).
 - Other Chat SDK platforms (Teams, Discord) — adapter swaps deferred.
 - Skill marketplace.
+- Multi-provider routing per-task (Anthropic ↔ Vertex switching mid-conversation) — compile-time selection only in M2.
 
 **Definition of done:**
 
@@ -1085,7 +1096,10 @@ Each milestone has explicit scope (in/out), definition-of-done, and a trigger co
 4. At least one task running >2 hours completes successfully across a worker restart.
 5. At least three sub-agent dispatches per day on average across the cohort.
 6. Provider BAA confirmations attached as artifacts.
-7. Web app dashboard usable for live observation of an in-progress run.
+7. Web chat (forked from `vercel/ai-chatbot`) usable for live observation of an in-progress run AND for starting new runs.
+8. All four model providers (Anthropic direct, Anthropic-on-Vertex, Gemini-on-Vertex, OpenAI) wired and smoke-tested with the M1 fix-failing-test scenario; results captured in `docs/integrations/` per provider.
+9. `docs/deploy/` covers Vercel, Cloudflare, AWS, and self-host paths — each verified by following the doc on a clean machine.
+10. `docs/integrations/` exists for every third-party adopted by M2.
 
 **Trigger for M3:** DoD met + capacity-plan to scale to 50+ users + multiple internal teams asking to onboard.
 
