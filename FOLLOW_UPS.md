@@ -50,3 +50,10 @@ The `posttooluse-validate: ai-sdk` hook flags `CoreMessage` imports as deprecate
 
 **Trigger:** Hook config becomes locally configurable.
 **Action:** File upstream — the validator should read `pnpm-lock.yaml` (or `package.json`) to detect the installed `ai` major version and adjust its rules accordingly. Until fixed, errors flagged with this exact wording about CoreMessage are safe to ignore on v4 codebases.
+
+## POST /agent/runs workspace provisioning gap
+
+The HTTP route `POST /agent/runs` accepts only `{ prompt, iterationBudget? }`. It does NOT take `repoUrl` / `defaultBranch`, doesn't call `Sandbox.provisionWorkspace` or `Sandbox.createWorkingCopy`, and never sets `working_copy_id` on the created session. The agent loop's `buildToolContext` falls back to the zero-UUID sentinel, which the real Docker sandbox correctly rejects as `not_provisioned`. The live M1 demo bridged this gap manually by pre-creating a session row + working copy out-of-band; that's not viable for real users via CLI → HTTP → agent.
+
+**Trigger:** Start of the first M2 ticket that demands a real CLI → real Anthropic → real Docker → real edited repo path.
+**Action:** Extend `CreateRunRequest` with `repoUrl: string` + `defaultBranch?: string`. In the route: upsert the workspace via `Storage.upsertWorkspace`, call `Sandbox.provisionWorkspace`, then `Sandbox.createWorkingCopy` for the new session, persist via `Storage.createWorkingCopy` and update the session's `working_copy_id`. Failure modes (provisioning timeout, image pull failure, repo clone failure) map to `agent.run.failed { reason: 'sandbox_unrecoverable' }`. Add an e2e test gated by `RUN_REAL_E2E=1` that exercises the full happy path against a real base image + a tiny GitHub-hosted fixture repo.
