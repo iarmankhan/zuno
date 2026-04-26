@@ -5,6 +5,7 @@ import {
   repoId,
   sessionId as brandSessionId,
   userId,
+  workingCopyId,
 } from '@zuno/shared';
 import type { ConformanceFactory } from './index.js';
 import type { Storage } from '../interface/index.js';
@@ -134,11 +135,7 @@ export function runWorkspacesMemoryConformance(factory: ConformanceFactory): voi
     });
 
     it('5. destroyWorkingCopy on unknown id returns not_found', async () => {
-      const unknown = await storage.destroyWorkingCopy(
-        // brand a fresh, non-existent uuid
-        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-        newId() as unknown as Parameters<Storage['destroyWorkingCopy']>[0],
-      );
+      const unknown = await storage.destroyWorkingCopy(workingCopyId(newId()));
       expect(unknown.isErr()).toBe(true);
       if (unknown.isErr()) expect(unknown.error.kind).toBe('not_found');
     });
