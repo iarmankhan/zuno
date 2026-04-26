@@ -1,14 +1,14 @@
 # M2 Breakdown
 
-26 tickets covering the M2 scope from `TECH_SPEC.md §M2`. Numbered `21-` through `46-` continuing the M1 sequence.
+25 tickets covering the M2 scope from `TECH_SPEC.md §M2`. Numbered `21-` through `46-` (with #25 + #26 collapsed into a single combined ticket mid-M2 — see Sandbox section).
 
 ## Totals
 
-- **Tickets:** 26 (issues 21–46)
-- **AFK (immediately grabbable):** 12 — #21, #22 (depends only on #21), #25, #27 (depends only on #21), #29 (depends on #21+#27), #37 (blocked by providers + dashboard but treated AFK once unblocked), #38, #39, #40, #41–#46 (docs)
-  - Strict no-blockers: #21, #25, #38, #39, #40
-- **BLOCKED (blocked by another M2 ticket):** 14
-- **Domains:** Foundation (2), Sub-agents (2), Sandbox (2), Auth/GitHub (2), Memory (3), Surfaces (3), Capabilities (3), Providers (3), Docs (6)
+- **Tickets:** 25 (issues 21–46; #25 + #26 collapsed → `25-26-daytona-fitness-and-impl.md`)
+- **AFK (immediately grabbable):** 12 — #21, #22 (depends only on #21), #25-26, #27 (depends only on #21), #29 (depends on #21+#27), #37, #38, #39, #40, #41–#46 (docs)
+  - Strict no-blockers: #21, #25-26, #38, #39, #40
+- **BLOCKED (blocked by another M2 ticket):** 13
+- **Domains:** Foundation (2), Sub-agents (2), Sandbox (1, collapsed), Auth/GitHub (2), Memory (3), Surfaces (3), Capabilities (3), Providers (3), Docs (6)
 
 ## Dependency graph
 
@@ -28,20 +28,19 @@
   │     └── 36 schedules cron skill ───┤   (← also depends on 32)
   └── 35 multimodal ───────────────────┘   (← depends on 21, 32, 33)
 
-25 sandbox vendor PoC
-  └── 26 sandbox vendor impl
+25-26 daytona fitness + adapter ship (Daytona-only; comparative PoC dropped)
 
 38 provider anthropic-vertex ┐
 39 provider gemini-vertex    ├── 37 compaction full (also blocked by 34)
 40 provider openai           ┘
 
 Docs:
-41 deploy/vercel  ⟵ 27, 28, 26
-42 deploy/cf      ⟵ 27, 28, 26
-43 deploy/aws     ⟵ 27, 28, 26
+41 deploy/vercel  ⟵ 27, 28, 25-26
+42 deploy/cf      ⟵ 27, 28, 25-26
+43 deploy/aws     ⟵ 27, 28, 25-26
 44 deploy/self-host ⟵ 27, 28, 36
-45 docs/integrations ⟵ 25, 27, 28, 32, 38, 39, 40
-46 docs/compliance ⟵ 25, 45
+45 docs/integrations ⟵ 25-26, 27, 28, 32, 38, 39, 40
+46 docs/compliance ⟵ 25-26, 45
 ```
 
 No cycles. No orphan refs (every `Blocked by` resolves to an existing M1 issue 01–20 or M2 issue 21–46).
@@ -53,7 +52,7 @@ Mirroring the M1 pattern in `M1_PLAN.md`: foundation first, then domain features
 ### Wave 1 — foundation (do these in parallel, no inter-deps)
 
 - #21 storage: workspaces + working copies + memory tables
-- #25 sandbox vendor PoC (2 dev-days, time-boxed)
+- #25-26 Daytona fitness + adapter (waits on Daytona credentials)
 - #38 anthropic-vertex provider
 - #39 gemini-vertex provider
 - #40 openai provider
@@ -62,7 +61,7 @@ Mirroring the M1 pattern in `M1_PLAN.md`: foundation first, then domain features
 
 - #22 api-gateway workspace provisioning (needs #21)
 - #27 better-auth full (needs #21)
-- #26 sandbox vendor impl (needs #25)
+- #25-26 Daytona adapter (continues from Wave 1 once creds land)
 
 ### Wave 3 — sub-agents (sequential within the lane)
 
