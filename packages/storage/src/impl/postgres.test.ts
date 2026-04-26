@@ -27,7 +27,9 @@ describe('Postgres Storage', () => {
         teardown: async () => {
           const truncatePool = new Pool({ connectionString });
           try {
-            await truncatePool.query('TRUNCATE agent_sessions, messages, tasks, events CASCADE');
+            await truncatePool.query(
+              'TRUNCATE agent_sessions, messages, tasks, events, workspaces, working_copies, user_memory_entries, org_memory_entries, org_memory_drafts CASCADE',
+            );
           } finally {
             await truncatePool.end();
           }

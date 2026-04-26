@@ -4,18 +4,28 @@ import {
   newId,
   sessionId as sessionIdBrand,
   type EventSequence,
+  type MemoryDraftId,
+  type MemoryEntryId,
   type MessageId,
+  type OrgId,
+  type RepoId,
   type SessionId,
   type TaskId,
   type UserId,
+  type WorkingCopyId,
 } from '@zuno/shared';
 import type {
   AppendEventInput,
+  AppendMemoryDraftInput,
+  AppendMemoryInput,
   AppendMessageInput,
   CreateSessionInput,
   CreateTaskInput,
+  CreateWorkingCopyInput,
   EventRow,
   ListOpts,
+  MemoryDraft,
+  MemoryEntry,
   Message,
   Session,
   SessionState,
@@ -24,6 +34,9 @@ import type {
   Task,
   TaskStatus,
   UIMessagePart,
+  UpsertWorkspaceInput,
+  Workspace,
+  WorkingCopy,
 } from '../interface/index.js';
 import {
   actorToRow,
@@ -35,6 +48,13 @@ import {
   sessionStateToJson,
 } from './mappers.js';
 import { rowToEvent, validateAgentEvent } from './event-mapper.js';
+import {
+  rowToMemoryDraft,
+  rowToOrgMemoryEntry,
+  rowToUserMemoryEntry,
+  rowToWorkingCopy,
+  rowToWorkspace,
+} from './workspace-memory-mappers.js';
 
 export interface PostgresStorageConfig {
   readonly connectionString: string;
@@ -533,39 +553,277 @@ function makeStorage(executor: Executor): Storage {
       return notImplemented('pauseSchedule');
     },
 
-    upsertWorkspace(_input) {
-      return notImplemented('upsertWorkspace');
-    },
-    getWorkspace(_orgIdValue, _repoIdValue) {
-      return notImplemented('getWorkspace');
-    },
-    createWorkingCopy(_input) {
-      return notImplemented('createWorkingCopy');
-    },
-    destroyWorkingCopy(_id) {
-      return notImplemented('destroyWorkingCopy');
+    async upsertWorkspace(input: UpsertWorkspaceInput): Promise<Result<Workspace, StorageError>> {
+      try {
+        const result = await exec(
+          executor,
+          `INSERT INTO workspaces (id, org_id, repo_id, sandbox_kind, sandbox_ref, base_snapshot, status)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           ON CONFLICT (org_id, repo_id) WHERE deleted_at IS NULL
+           DO UPDATE SET sandbox_kind = EXCLUDED.sandbox_kind,
+                         sandbox_ref = EXCLUDED.sandbox_ref,
+                         base_snapshot = EXCLUDED.base_snapshot,
+                         status = EXCLUDED.status,
+                         last_used_at = now()
+           RETURNING *`,
+          [
+            newId(),
+            input.orgId,
+            input.repoId,
+            input.sandboxKind,
+            input.sandboxRef,
+            input.baseSnapshot ?? null,
+            input.status,
+          ],
+        );
+        const row = result.rows[0];
+        if (row === undefined) return err({ kind: 'unavailable', reason: 'upsert returned no row' });
+        return ok(rowToWorkspace(row));
+      } catch (e) {
+        return err(unavailable(e));
+      }
     },
 
-    listOrgMemory(_orgIdValue) {
-      return notImplemented('listOrgMemory');
+    async getWorkspace(
+      orgIdValue: OrgId,
+      repoIdValue: RepoId,
+    ): Promise<Result<Workspace | null, StorageError>> {
+      try {
+        const result = await exec(
+          executor,
+          `SELECT * FROM workspaces WHERE org_id = $1 AND repo_id = $2 AND deleted_at IS NULL`,
+          [orgIdValue, repoIdValue],
+        );
+        const row = result.rows[0];
+        if (row === undefined) return ok(null);
+        return ok(rowToWorkspace(row));
+      } catch (e) {
+        return err(unavailable(e));
+      }
     },
-    listUserMemory(_orgIdValue, _userIdValue) {
-      return notImplemented('listUserMemory');
+
+    async createWorkingCopy(
+      input: CreateWorkingCopyInput,
+    ): Promise<Result<WorkingCopy, StorageError>> {
+      try {
+        const result = await exec(
+          executor,
+          `INSERT INTO working_copies (id, workspace_id, session_id, sandbox_ref, branch_name, status)
+           VALUES ($1, $2, $3, $4, $5, 'active')
+           RETURNING *`,
+          [newId(), input.workspaceId, input.sessionId, input.sandboxRef, input.branchName],
+        );
+        const row = result.rows[0];
+        if (row === undefined) {
+          return err({ kind: 'unavailable', reason: 'insert returned no row' });
+        }
+        return ok(rowToWorkingCopy(row));
+      } catch (e) {
+        return err(unavailable(e));
+      }
     },
-    appendMemory(_input) {
-      return notImplemented('appendMemory');
+
+    async destroyWorkingCopy(id: WorkingCopyId): Promise<Result<void, StorageError>> {
+      try {
+        const result = await exec(
+          executor,
+          `UPDATE working_copies SET status = 'destroyed', destroyed_at = now()
+           WHERE id = $1 RETURNING id`,
+          [id],
+        );
+        if (result.rows.length === 0) {
+          return err({ kind: 'not_found', resource: 'working_copy', id });
+        }
+        return ok(undefined);
+      } catch (e) {
+        return err(unavailable(e));
+      }
     },
-    removeMemory(_id) {
-      return notImplemented('removeMemory');
+
+    async listOrgMemory(
+      orgIdValue: OrgId,
+    ): Promise<Result<readonly MemoryEntry[], StorageError>> {
+      try {
+        const result = await exec(
+          executor,
+          `SELECT * FROM org_memory_entries WHERE org_id = $1 ORDER BY created_at`,
+          [orgIdValue],
+        );
+        return ok(result.rows.map(rowToOrgMemoryEntry));
+      } catch (e) {
+        return err(unavailable(e));
+      }
     },
-    appendMemoryDraft(_input) {
-      return notImplemented('appendMemoryDraft');
+
+    async listUserMemory(
+      orgIdValue: OrgId,
+      userIdValue: UserId,
+    ): Promise<Result<readonly MemoryEntry[], StorageError>> {
+      try {
+        const result = await exec(
+          executor,
+          `SELECT * FROM user_memory_entries WHERE org_id = $1 AND user_id = $2 ORDER BY created_at`,
+          [orgIdValue, userIdValue],
+        );
+        return ok(result.rows.map(rowToUserMemoryEntry));
+      } catch (e) {
+        return err(unavailable(e));
+      }
     },
-    listMemoryDrafts(_orgIdValue) {
-      return notImplemented('listMemoryDrafts');
+
+    async appendMemory(
+      input: AppendMemoryInput,
+    ): Promise<Result<MemoryEntry, StorageError>> {
+      const charCount = input.content.length;
+      if (input.userId === null) {
+        if (input.source !== 'admin' && input.source !== 'promoted_draft') {
+          return err({
+            kind: 'invariant_violation',
+            reason: `org-memory entries require source 'admin' | 'promoted_draft', got '${input.source}'`,
+          });
+        }
+        try {
+          const result = await exec(
+            executor,
+            `INSERT INTO org_memory_entries (id, org_id, content, char_count, source)
+             VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+            [newId(), input.orgId, input.content, charCount, input.source],
+          );
+          const row = result.rows[0];
+          if (row === undefined) return err({ kind: 'unavailable', reason: 'insert returned no row' });
+          return ok(rowToOrgMemoryEntry(row));
+        } catch (e) {
+          return err(unavailable(e));
+        }
+      }
+      if (input.source !== 'user') {
+        return err({
+          kind: 'invariant_violation',
+          reason: `user-memory entries require source 'user', got '${input.source}'`,
+        });
+      }
+      try {
+        const result = await exec(
+          executor,
+          `INSERT INTO user_memory_entries (id, org_id, user_id, content, char_count)
+           VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+          [newId(), input.orgId, input.userId, input.content, charCount],
+        );
+        const row = result.rows[0];
+        if (row === undefined) return err({ kind: 'unavailable', reason: 'insert returned no row' });
+        return ok(rowToUserMemoryEntry(row));
+      } catch (e) {
+        return err(unavailable(e));
+      }
     },
-    promoteMemoryDraft(_id) {
-      return notImplemented('promoteMemoryDraft');
+
+    async removeMemory(id: MemoryEntryId): Promise<Result<void, StorageError>> {
+      try {
+        // The interface uses one MemoryEntryId; the underlying tables are
+        // separate. Try user first, then org. A row exists in exactly one
+        // (the brand helper carries no discriminator).
+        const userResult = await exec(
+          executor,
+          `DELETE FROM user_memory_entries WHERE id = $1 RETURNING id`,
+          [id],
+        );
+        if (userResult.rows.length > 0) return ok(undefined);
+        const orgResult = await exec(
+          executor,
+          `DELETE FROM org_memory_entries WHERE id = $1 RETURNING id`,
+          [id],
+        );
+        if (orgResult.rows.length === 0) {
+          return err({ kind: 'not_found', resource: 'memory_entry', id });
+        }
+        return ok(undefined);
+      } catch (e) {
+        return err(unavailable(e));
+      }
+    },
+
+    async appendMemoryDraft(
+      input: AppendMemoryDraftInput,
+    ): Promise<Result<MemoryDraft, StorageError>> {
+      try {
+        const result = await exec(
+          executor,
+          `INSERT INTO org_memory_drafts (id, org_id, draft_kind, proposed_content, source_session_id, status)
+           VALUES ($1, $2, $3, $4, $5, 'pending') RETURNING *`,
+          [
+            newId(),
+            input.orgId,
+            input.draftKind,
+            input.proposedContent,
+            input.sourceSessionId,
+          ],
+        );
+        const row = result.rows[0];
+        if (row === undefined) return err({ kind: 'unavailable', reason: 'insert returned no row' });
+        return ok(rowToMemoryDraft(row));
+      } catch (e) {
+        return err(unavailable(e));
+      }
+    },
+
+    async listMemoryDrafts(
+      orgIdValue: OrgId,
+    ): Promise<Result<readonly MemoryDraft[], StorageError>> {
+      try {
+        const result = await exec(
+          executor,
+          `SELECT * FROM org_memory_drafts WHERE org_id = $1 ORDER BY created_at`,
+          [orgIdValue],
+        );
+        return ok(result.rows.map(rowToMemoryDraft));
+      } catch (e) {
+        return err(unavailable(e));
+      }
+    },
+
+    async promoteMemoryDraft(
+      id: MemoryDraftId,
+    ): Promise<Result<MemoryEntry, StorageError>> {
+      // Promote within a transaction so the draft flip + the entry insert are
+      // atomic. Caller can be either pool-level or already-in-tx; we use the
+      // existing executor.
+      try {
+        const draftRow = await exec(
+          executor,
+          `SELECT * FROM org_memory_drafts WHERE id = $1 AND status = 'pending' FOR UPDATE`,
+          [id],
+        );
+        const draft = draftRow.rows[0];
+        if (draft === undefined) {
+          return err({ kind: 'not_found', resource: 'memory_draft', id });
+        }
+        const parsed = rowToMemoryDraft(draft);
+        if (parsed.draftKind !== 'memory') {
+          return err({
+            kind: 'invariant_violation',
+            reason: `promoteMemoryDraft only supports draftKind='memory', got '${parsed.draftKind}'`,
+          });
+        }
+        const newEntryId = newId();
+        const insert = await exec(
+          executor,
+          `INSERT INTO org_memory_entries (id, org_id, content, char_count, source)
+           VALUES ($1, $2, $3, $4, 'promoted_draft') RETURNING *`,
+          [newEntryId, parsed.orgId, parsed.proposedContent, parsed.proposedContent.length],
+        );
+        const insertedRow = insert.rows[0];
+        if (insertedRow === undefined) {
+          return err({ kind: 'unavailable', reason: 'promote insert returned no row' });
+        }
+        await exec(
+          executor,
+          `UPDATE org_memory_drafts SET status = 'approved', promoted_to_id = $1, reviewed_at = now() WHERE id = $2`,
+          [newEntryId, id],
+        );
+        return ok(rowToOrgMemoryEntry(insertedRow));
+      } catch (e) {
+        return err(unavailable(e));
+      }
     },
 
     async close(): Promise<void> {

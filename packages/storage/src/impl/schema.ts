@@ -1,5 +1,16 @@
 import { sql } from 'drizzle-orm';
-import { bigint, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 export const agentSessions = pgTable('agent_sessions', {
   id: uuid('id').primaryKey(),
@@ -55,6 +66,104 @@ export const tasks = pgTable('tasks', {
     .default(sql`now()`),
   endedAt: timestamp('ended_at', { withTimezone: true }),
 });
+
+export const workspaces = pgTable(
+  'workspaces',
+  {
+    id: uuid('id').primaryKey(),
+    orgId: uuid('org_id').notNull(),
+    repoId: uuid('repo_id').notNull(),
+    sandboxKind: text('sandbox_kind').notNull(),
+    sandboxRef: text('sandbox_ref').notNull(),
+    baseSnapshot: text('base_snapshot'),
+    status: text('status').notNull(),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true })
+      .notNull()
+      .default(sql`now()`),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .default(sql`now()`),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  },
+  (t) => [uniqueIndex('uq_workspaces_org_repo').on(t.orgId, t.repoId)],
+);
+
+export const workingCopies = pgTable(
+  'working_copies',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    sessionId: uuid('session_id').notNull(),
+    sandboxRef: text('sandbox_ref').notNull(),
+    branchName: text('branch_name').notNull(),
+    status: text('status').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .default(sql`now()`),
+    destroyedAt: timestamp('destroyed_at', { withTimezone: true }),
+  },
+  (t) => [index('idx_working_copies_session').on(t.sessionId)],
+);
+
+export const userMemoryEntries = pgTable(
+  'user_memory_entries',
+  {
+    id: uuid('id').primaryKey(),
+    orgId: uuid('org_id').notNull(),
+    userId: uuid('user_id').notNull(),
+    content: text('content').notNull(),
+    charCount: integer('char_count').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .default(sql`now()`),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .default(sql`now()`),
+  },
+  (t) => [index('idx_user_memory_user').on(t.orgId, t.userId)],
+);
+
+export const orgMemoryEntries = pgTable(
+  'org_memory_entries',
+  {
+    id: uuid('id').primaryKey(),
+    orgId: uuid('org_id').notNull(),
+    content: text('content').notNull(),
+    charCount: integer('char_count').notNull(),
+    source: text('source').notNull(),
+    createdByUserId: uuid('created_by_user_id'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .default(sql`now()`),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .default(sql`now()`),
+  },
+  (t) => [index('idx_org_memory_org').on(t.orgId)],
+);
+
+export const orgMemoryDrafts = pgTable(
+  'org_memory_drafts',
+  {
+    id: uuid('id').primaryKey(),
+    orgId: uuid('org_id').notNull(),
+    draftKind: text('draft_kind').notNull(),
+    proposedContent: text('proposed_content').notNull(),
+    sourceSessionId: uuid('source_session_id').references(() => agentSessions.id, {
+      onDelete: 'set null',
+    }),
+    status: text('status').notNull(),
+    reviewedBy: uuid('reviewed_by'),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    promotedToId: uuid('promoted_to_id'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .default(sql`now()`),
+  },
+  (t) => [index('idx_drafts_org_status').on(t.orgId, t.status)],
+);
 
 export const events = pgTable(
   'events',

@@ -15,6 +15,13 @@
       "when": 1777670400000,
       "tag": "0001_messages_aisdk_shape",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1782950400000,
+      "tag": "0002_workspaces_and_memory",
+      "breakpoints": true
     }
   ]
 }
