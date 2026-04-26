@@ -56,6 +56,30 @@ Append-only log of M2 ticket completion as Claude Code executes `M2_BREAKDOWN.md
 
 ---
 
+## #31 — org-rules bundled skill (always_loaded)
+
+- **SHAs:** 49d2070
+- **Status:** done
+- **Summary:** `skills/org-rules/SKILL.md` bundled with `always_loaded: true`. `SkillFrontmatterSchema` + `SkillSummary.alwaysLoaded` flag wired through. New `loadAlwaysLoadedSkillsBlock(skills, scope)` in `loop-context.ts` filters → loads → concatenates always-loaded skill bodies under "# Always-loaded skills" h1. `runTurn` injects the block as a second system message right after the canonical SYSTEM_PROMPT. 212 tests across 9 packages (+2 vs #27).
+- **Flags for review:**
+  - **Skill body is templated.** Customers fork and fill in. The structured rules in per-org `org_memory_entries` (Layer 2a, #30) take precedence over this skill body.
+  - **char-budget cap on combined always-loaded skill bodies is NOT enforced** in M2. The acceptance criterion in `issues/31` mentions a default 8000-char cap with overflow warning; that's deferred — landed only the rendering path. Soak-testing M2 deployments will tell us whether enforcement is urgent.
+
+---
+
+## #41-#44 — deploy docs (Vercel / Cloudflare / AWS / self-host)
+
+- **SHAs:** df4868b
+- **Status:** done (sign-off pending verification on clean accounts)
+- **Summary:** Four `docs/deploy/*.md` guides with consistent template (prereqs / env vars / wiring / secrets / gotchas / verification / sign-off). `[TBD: ...]` placeholders surface #26 (sandbox vendor) + worker-loop replacement decisions explicitly rather than silently leaving holes.
+- **Flags for review:**
+  - **Sign-off lines blank.** Each doc has a "Verified: [TBD]" footer to fill in after running on a clean account.
+  - **Cloudflare worker-loop decision marked TBD.** Default is Cron-driven (Option A); Durable Objects (Option B) deferred to post-first-deploy.
+  - **AWS doc has both Lambda + Fargate** with explicit decision criteria. Pick one when standing up the first AWS deployment.
+  - **Self-host doc is the most complete** — zero-paid-SaaS path documented (Ollama swap for the model). Sign-offs needed for Linux + macOS separately.
+
+---
+
 ## #22 — api-gateway workspace provisioning
 
 - **SHAs:** 98c2aab
