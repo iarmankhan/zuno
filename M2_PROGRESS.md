@@ -27,6 +27,20 @@ Append-only log of M2 ticket completion as Claude Code executes `M2_BREAKDOWN.md
 
 ---
 
+## #22 — api-gateway workspace provisioning
+
+- **SHAs:** 98c2aab
+- **Status:** done
+- **Summary:** Closes the M1 FOLLOW_UPS gap. `POST /agent/runs` now accepts `{ prompt, repoUrl, defaultBranch?, iterationBudget? }` and runs a 5-step provisioning sequence (sandbox.provisionWorkspace → storage.upsertWorkspace → sandbox.createWorkingCopy → storage.createWorkingCopy → storage.setSessionWorkspace) before flipping the session to `running`. Failure at any step marks the session `failed` + emits `agent.run.failed { reason: 'sandbox_unrecoverable' }` + returns 500 with a structured error. `parseRepoUrl` derives a stable UUID-v5 RepoId from `owner/name` (case-insensitive). CLI gains `--repo` / `--branch` flags + `ZUNO_DEFAULT_REPO` env fallback. New Storage method `setSessionWorkspace`. 195 tests across 9 packages (+11 new: 8 repo-id unit + 3 route integration).
+- **Flags for review:**
+  - **`parseRepoUrl` derives a deterministic RepoId without a real GitHub App handshake.** That works for M2 #22 because the workspace key is `(orgId, repoId)` and same input → same UUID. M2 #28 replaces this with the canonical repoId stored in a real `repos` table after the App install — at that point the derivation can be retired (or kept as a fallback for non-GitHub repos in M3+).
+  - **No real-Docker e2e for provisioning yet.** The route-level tests use the in-process stub sandbox; the `RUN_REAL_E2E=1` gated test against a public fixture repo is still a TODO. Acceptable for the foundation ticket; #28 will provide the GitHub App credentials needed for cloning private repos.
+  - **`sandboxKind: 'local-docker'`** is hardcoded in the upsertWorkspace call. The env supports only that value in M2 (until #26 lands a vendor adapter); when #26 ships, this needs a `sandboxKind: env.SANDBOX_KIND` rewrite.
+  - **No tests for the failure → `agent.run.failed { sandbox_unrecoverable }` path** because the stub sandbox in tests always succeeds. A failure-injection test using a sandbox stub that returns `Result.err({ kind: 'unavailable' })` should land alongside #26 when the real adapter exposes failure modes.
+  - **Repo path "soft FK"**: `working_copies.workspace_id` has a FK to `workspaces`, but the route does not currently include the FK in a transaction. A failure between `storage.createWorkingCopy` and `storage.setSessionWorkspace` would leave a working copy row pointing at a session whose `working_copy_id` is null. Acceptable for M2 (the next provisioning attempt would just create another); revisit if dogfooding shows orphaned rows.
+
+---
+
 ## #38 + #39 + #40 — provider factories (anthropic-vertex, gemini-vertex, openai)
 
 - **SHAs:** 6a81dee
