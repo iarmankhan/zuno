@@ -33,7 +33,7 @@ import type {
 import type { Sandbox, SandboxError } from '@zuno/sandbox/interface';
 import type { MemoryProvider } from '@zuno/memory/interface';
 import type { SkillRepository } from '@zuno/skills/interface';
-import { createAgentLoop } from './loop.js';
+import { classifyStreamError, createAgentLoop } from './loop.js';
 import type { AgentLoopDeps } from './deps.js';
 
 const ORG = orgId('00000000-0000-7000-8000-000000000001');
@@ -479,5 +479,67 @@ describe('runTurn', () => {
 
     const sess = storage.sessions.get(sid);
     expect(sess?.state.kind).toBe('completed');
+  });
+
+  it('stream error with rate-limit message → agent.run.failed { reason: rate_limited, retryEligible: true }', async () => {
+    const sid = await seed(storage, 'task');
+    const model = makeMockModel({
+      doStream: () =>
+        Promise.resolve(
+          streamOf({
+            type: 'error',
+            error: new Error('Anthropic API rate limit exceeded; retry after 60s'),
+          }),
+        ),
+    });
+
+    const r = await loopWith(model).runTurn({ sessionId: sid });
+    expect(r.isOk()).toBe(true);
+    if (r.isOk() && r.value.outcome.kind === 'failed') {
+      expect(r.value.outcome.reason).toBe('rate_limited');
+    } else {
+      throw new Error(`expected failed outcome, got ${JSON.stringify(r)}`);
+    }
+
+    const evts = storage.events.get(sid) ?? [];
+    const failed = evts.find((e) => e.event.kind === 'agent.run.failed');
+    expect(failed).toBeDefined();
+    if (failed?.event.kind === 'agent.run.failed') {
+      expect(failed.event.payload.reason).toBe('rate_limited');
+      expect(failed.event.payload.retryEligible).toBe(true);
+    }
+
+    // Original error message lands in agent_sessions.end_reason for debugging.
+    const sess = storage.sessions.get(sid);
+    expect(sess?.endReason).toContain('rate limit exceeded');
+  });
+});
+
+describe('classifyStreamError', () => {
+  it('maps rate-limit messages to rate_limited', () => {
+    expect(classifyStreamError('Anthropic API rate limit exceeded')).toBe('rate_limited');
+    expect(classifyStreamError('429 Too Many Requests')).toBe('rate_limited');
+    expect(classifyStreamError('rate_limit_error')).toBe('rate_limited');
+  });
+  it('maps billing/credit messages to billing_exhausted', () => {
+    expect(classifyStreamError('Your credit balance is too low')).toBe('billing_exhausted');
+    expect(classifyStreamError('billing exception')).toBe('billing_exhausted');
+    expect(classifyStreamError('Quota exceeded for this org')).toBe('billing_exhausted');
+  });
+  it('maps auth-revocation messages to auth_revoked', () => {
+    expect(classifyStreamError('API key invalid or expired')).toBe('auth_revoked');
+    expect(classifyStreamError('Authorization revoked')).toBe('auth_revoked');
+  });
+  it('maps context-overflow messages to context_overflow_unrecoverable', () => {
+    expect(classifyStreamError('input exceeds maximum context length')).toBe(
+      'context_overflow_unrecoverable',
+    );
+    expect(classifyStreamError('context window of 200000 tokens exceeded')).toBe(
+      'context_overflow_unrecoverable',
+    );
+  });
+  it('falls back to model_failed for unknown shapes', () => {
+    expect(classifyStreamError('something unexpected happened')).toBe('model_failed');
+    expect(classifyStreamError('')).toBe('model_failed');
   });
 });

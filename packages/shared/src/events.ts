@@ -6,6 +6,9 @@ export type Actor =
 
 export type FailureReason =
   | 'budget_exhausted'
+  | 'rate_limited'
+  | 'billing_exhausted'
+  | 'model_failed'
   | 'sandbox_unrecoverable'
   | 'auth_revoked'
   | 'auth_rotation_pending'

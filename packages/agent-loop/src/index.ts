@@ -1,5 +1,6 @@
 export {
   createAgentLoop,
+  classifyStreamError,
   type AgentLoop,
   type RunTurnInput,
   type RunTurnOutput,

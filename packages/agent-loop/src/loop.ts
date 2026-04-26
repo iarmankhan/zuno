@@ -1,5 +1,10 @@
 import { err, ok, type Result } from 'neverthrow';
-import { messageId as brandMessageId, type AgentEvent, type SessionId } from '@zuno/shared';
+import {
+  messageId as brandMessageId,
+  type AgentEvent,
+  type FailureReason,
+  type SessionId,
+} from '@zuno/shared';
 import type { AgentLoopDeps } from './deps.js';
 import { Budget, type BudgetState } from './budget.js';
 import { compactIfNeeded, splitSession } from './compaction.js';
@@ -87,7 +92,12 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
           summary: compaction.summary,
         });
         if (!split.isOk()) {
-          await markFailed(deps, input.sessionId, `session split failed: ${split.error.reason}`);
+          await markFailed(
+            deps,
+            input.sessionId,
+            'context_overflow_unrecoverable',
+            `session split failed: ${split.error.reason}`,
+          );
           return ok({
             outcome: { kind: 'failed', reason: 'context_overflow_unrecoverable' },
             budget: budget.snapshot(),
@@ -121,9 +131,10 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
       try {
         modelResult = await callModel(deps.model, systemMessages, toolRegistry, { signal: ac.signal });
       } catch (e) {
-        const reason = e instanceof Error ? e.message : String(e);
-        await markFailed(deps, input.sessionId, `model call failed: ${reason}`);
-        return ok({ outcome: { kind: 'failed', reason: 'model_failed' }, budget: budget.snapshot() });
+        const detail = e instanceof Error ? e.message : String(e);
+        const reason = classifyStreamError(detail);
+        await markFailed(deps, input.sessionId, reason, `model call failed: ${detail}`);
+        return ok({ outcome: { kind: 'failed', reason }, budget: budget.snapshot() });
       }
 
       let accumulatedText = '';
@@ -139,15 +150,17 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
               args: part.args,
             });
           } else if (part.type === 'error') {
-            const reason = part.error instanceof Error ? part.error.message : String(part.error);
-            await markFailed(deps, input.sessionId, `stream error: ${reason}`);
-            return ok({ outcome: { kind: 'failed', reason: 'model_failed' }, budget: budget.snapshot() });
+            const detail = part.error instanceof Error ? part.error.message : String(part.error);
+            const reason = classifyStreamError(detail);
+            await markFailed(deps, input.sessionId, reason, `stream error: ${detail}`);
+            return ok({ outcome: { kind: 'failed', reason }, budget: budget.snapshot() });
           }
         }
       } catch (e) {
-        const reason = e instanceof Error ? e.message : String(e);
-        await markFailed(deps, input.sessionId, `stream consume failed: ${reason}`);
-        return ok({ outcome: { kind: 'failed', reason: 'model_failed' }, budget: budget.snapshot() });
+        const detail = e instanceof Error ? e.message : String(e);
+        const reason = classifyStreamError(detail);
+        await markFailed(deps, input.sessionId, reason, `stream consume failed: ${detail}`);
+        return ok({ outcome: { kind: 'failed', reason }, budget: budget.snapshot() });
       }
 
       const usage = await modelResult.usage;
@@ -237,11 +250,46 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
 async function markFailed(
   deps: AgentLoopDeps,
   sessionId: SessionId,
-  reason: string,
+  reason: FailureReason,
+  detail: string,
 ): Promise<void> {
-  await deps.storage.updateSessionState(sessionId, { kind: 'failed', reason });
+  await deps.storage.updateSessionState(sessionId, { kind: 'failed', reason: detail });
   await deps.storage.appendEvent({
     sessionId,
-    event: { kind: 'agent.run.failed', payload: { reason: 'unknown', retryEligible: false } },
+    event: {
+      kind: 'agent.run.failed',
+      payload: { reason, retryEligible: isRetryable(reason) },
+    },
   });
+}
+
+function isRetryable(reason: FailureReason): boolean {
+  return reason === 'rate_limited' || reason === 'auth_rotation_pending';
+}
+
+/**
+ * Map a free-form error message to a FailureReason. We sniff well-known
+ * Anthropic error shapes (rate-limit / billing) before falling back to
+ * `model_failed`. The original message still lands in agent_sessions.end_reason
+ * for debugging via the `detail` parameter.
+ */
+export function classifyStreamError(message: string): FailureReason {
+  const m = message.toLowerCase();
+  if (m.includes('rate limit') || m.includes('rate_limit') || m.includes('429') || m.includes('too many requests')) {
+    return 'rate_limited';
+  }
+  if (m.includes('billing') || m.includes('credit balance') || m.includes('quota exceeded')) {
+    return 'billing_exhausted';
+  }
+  if (
+    m.includes('401') ||
+    ((m.includes('auth') || m.includes('api key') || m.includes('api_key')) &&
+      (m.includes('expired') || m.includes('revoked') || m.includes('invalid')))
+  ) {
+    return 'auth_revoked';
+  }
+  if (m.includes('context length') || m.includes('context window') || m.includes('maximum context')) {
+    return 'context_overflow_unrecoverable';
+  }
+  return 'model_failed';
 }
