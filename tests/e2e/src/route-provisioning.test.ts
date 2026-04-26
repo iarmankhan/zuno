@@ -9,7 +9,10 @@ import { applyMigrations, createPostgresStorage } from '@zuno/storage';
 import type { Storage } from '@zuno/storage/interface';
 import { buildRoutes } from '@zuno/api-gateway/routes';
 import { sessionId as brandSessionId } from '@zuno/shared';
+import { createBetterAuthInstance, type BetterAuthInstance } from '@zuno/auth';
 import { createStubSandbox } from './stub-sandbox.js';
+
+let betterAuth: BetterAuthInstance;
 
 interface CreateRunResponse {
   readonly sessionId: string;
@@ -63,9 +66,15 @@ describe('POST /agent/runs — workspace provisioning (#22)', () => {
     container = await new PostgreSqlContainer('postgres:16-alpine').start();
     connectionString = container.getConnectionUri();
     await applyMigrations({ connectionString });
+    betterAuth = createBetterAuthInstance({
+      secret: 'test-secret-must-be-at-least-32-chars-long',
+      baseURL: 'http://test',
+      databaseUrl: connectionString,
+    });
   }, 120_000);
 
   afterAll(async () => {
+    await betterAuth.close();
     if (container !== undefined) await container.stop();
   });
 
@@ -93,7 +102,7 @@ describe('POST /agent/runs — workspace provisioning (#22)', () => {
     const app = buildRoutes({
       storage,
       sandbox,
-      authCfg: { devBypass: true, internalToken: 'unused-in-test' },
+      authCfg: { devBypass: true, internalToken: 'unused-in-test', betterAuth },
     });
 
     const res = await app.fetch(
@@ -125,7 +134,7 @@ describe('POST /agent/runs — workspace provisioning (#22)', () => {
     const app = buildRoutes({
       storage,
       sandbox,
-      authCfg: { devBypass: true, internalToken: 'x' },
+      authCfg: { devBypass: true, internalToken: 'x', betterAuth },
     });
     const res = await app.fetch(
       new Request('http://test/agent/runs', {
@@ -146,7 +155,7 @@ describe('POST /agent/runs — workspace provisioning (#22)', () => {
     const app = buildRoutes({
       storage,
       sandbox,
-      authCfg: { devBypass: true, internalToken: 'x' },
+      authCfg: { devBypass: true, internalToken: 'x', betterAuth },
     });
     const res = await app.fetch(
       new Request('http://test/agent/runs', {

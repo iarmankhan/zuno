@@ -6,6 +6,7 @@ import {
   createOpenAIModel,
   type AgentLoop,
 } from '@zuno/agent-loop';
+import { createBetterAuthInstance, type BetterAuthInstance } from '@zuno/auth';
 import { createBuiltinMemory } from '@zuno/memory';
 import { createDockerSandbox } from '@zuno/sandbox-local-docker';
 import { createFsSkillRepository } from '@zuno/skills';
@@ -15,11 +16,18 @@ import type { Storage } from '@zuno/storage/interface';
 import type { LanguageModelV1 } from 'ai';
 import type { Env } from './env.js';
 
+export interface AuthConfig {
+  readonly devBypass: boolean;
+  readonly internalToken: string;
+  readonly betterAuth: BetterAuthInstance;
+}
+
 export interface Composed {
   readonly agentLoop: AgentLoop;
   readonly storage: Storage;
   readonly sandbox: Sandbox;
-  readonly authConfig: { readonly devBypass: boolean; readonly internalToken: string };
+  readonly authConfig: AuthConfig;
+  readonly betterAuth: BetterAuthInstance;
 }
 
 export function compose(env: Env): Composed {
@@ -33,11 +41,17 @@ export function compose(env: Env): Composed {
   });
   const model = composeModel(env);
   const agentLoop = createAgentLoop({ storage, sandbox, memory, skills, model });
-  const authConfig = {
+  const betterAuth = createBetterAuthInstance({
+    secret: env.BETTER_AUTH_SECRET,
+    baseURL: env.BETTER_AUTH_URL,
+    databaseUrl: env.DATABASE_URL,
+  });
+  const authConfig: AuthConfig = {
     devBypass: env.ZUNO_DEV_AUTH_BYPASS === 'true',
     internalToken: env.CRON_INTERNAL_TOKEN,
+    betterAuth,
   };
-  return { agentLoop, storage, sandbox, authConfig };
+  return { agentLoop, storage, sandbox, authConfig, betterAuth };
 }
 
 function composeModel(env: Env): LanguageModelV1 {

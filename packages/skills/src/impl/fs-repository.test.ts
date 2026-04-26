@@ -303,7 +303,7 @@ describe('createFsSkillRepository', () => {
   });
 
   describe('bundled skills smoke', () => {
-    it('loads all four bundled M1 skills from the workspace skills/ directory', async () => {
+    it('loads all bundled skills from the workspace skills/ directory', async () => {
       const workspaceRoot = join(import.meta.dirname, '..', '..', '..', '..');
       const bundledConfig: FsSkillRepositoryConfig = {
         orgSkillsRoot: join(workspaceRoot, 'skills'),
@@ -315,9 +315,9 @@ describe('createFsSkillRepository', () => {
       expect(list.isOk()).toBe(true);
       if (list.isOk()) {
         const names = list.value.map((s) => s.name).sort();
-        expect(names).toEqual(['git', 'journal-this', 'memory', 'npm']);
+        expect(names).toEqual(['dispatch-plan', 'git', 'journal-this', 'memory', 'npm']);
       }
-      for (const name of ['git', 'npm', 'journal-this', 'memory']) {
+      for (const name of ['git', 'npm', 'journal-this', 'memory', 'dispatch-plan']) {
         const loaded = await repo.load(env.scope, name);
         expect(loaded.isOk()).toBe(true);
       }

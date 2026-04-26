@@ -101,8 +101,8 @@ describe('M1 DoD smoke', () => {
     const loop = createAgentLoop({ storage, sandbox, memory, skills, model });
 
     const created = await storage.createSession({
-      orgId: orgId('00000000-0000-7000-8000-000000000001'),
-      actor: { kind: 'user', userId: userId('00000000-0000-7000-8000-000000000002') },
+      orgId: orgId('00000000-0000-7000-8000-000000000002'),
+      actor: { kind: 'user', userId: userId('00000000-0000-7000-8000-000000000001') },
       iterationBudget: 20,
     });
     if (!created.isOk()) throw new Error('createSession failed');
@@ -155,8 +155,8 @@ describe('M1 DoD smoke', () => {
     const loop = createAgentLoop({ storage, sandbox, memory, skills, model });
 
     const created = await storage.createSession({
-      orgId: orgId('00000000-0000-7000-8000-000000000001'),
-      actor: { kind: 'user', userId: userId('00000000-0000-7000-8000-000000000002') },
+      orgId: orgId('00000000-0000-7000-8000-000000000002'),
+      actor: { kind: 'user', userId: userId('00000000-0000-7000-8000-000000000001') },
       iterationBudget: 0,
     });
     if (!created.isOk()) throw new Error('createSession failed');
@@ -204,8 +204,8 @@ describe('M1 DoD smoke', () => {
     const loop = createAgentLoop({ storage, sandbox, memory, skills, model });
 
     const created = await storage.createSession({
-      orgId: orgId('00000000-0000-7000-8000-000000000001'),
-      actor: { kind: 'user', userId: userId('00000000-0000-7000-8000-000000000002') },
+      orgId: orgId('00000000-0000-7000-8000-000000000002'),
+      actor: { kind: 'user', userId: userId('00000000-0000-7000-8000-000000000001') },
       iterationBudget: 5,
     });
     if (!created.isOk()) throw new Error('createSession failed');

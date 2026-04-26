@@ -1,7 +1,12 @@
 import { Hono, type Context } from 'hono';
 import { stream } from 'hono/streaming';
 import { z } from 'zod';
-import { authenticate, verifyInternalToken, type Identity } from '@zuno/auth';
+import {
+  authenticate,
+  verifyInternalToken,
+  type BetterAuthInstance,
+  type Identity,
+} from '@zuno/auth';
 import {
   eventSequence,
   orgId,
@@ -25,6 +30,7 @@ const PostMessageRequest = z.object({ content: z.string().min(1) });
 interface AuthCfg {
   readonly devBypass: boolean;
   readonly internalToken: string;
+  readonly betterAuth: BetterAuthInstance;
 }
 
 declare module 'hono' {
@@ -45,7 +51,10 @@ async function requireAuth(c: Context, authCfg: AuthCfg): Promise<Identity | Res
     return c.json({ error: 'invalid_token', reason: 'missing Bearer token' }, 401);
   }
   const token = header.slice('Bearer '.length);
-  const r = await authenticate(token, { devBypass: authCfg.devBypass });
+  const r = await authenticate(token, {
+    devBypass: authCfg.devBypass,
+    betterAuth: authCfg.betterAuth,
+  });
   if (r.isOk()) return r.value;
   return c.json({ error: r.error.kind, reason: 'reason' in r.error ? r.error.reason : '' }, 401);
 }
@@ -60,6 +69,11 @@ export function buildRoutes(deps: RouteDeps): Hono {
   const app = new Hono();
 
   app.get('/healthz', (c) => c.json({ ok: true }));
+
+  // Better Auth handles /api/auth/* — sign up / sign in / org create /
+  // api-key issuance. Catch-all `on` to delegate every method to BA's
+  // fetch-style handler.
+  app.on(['GET', 'POST'], '/api/auth/*', (c) => deps.authCfg.betterAuth.handler(c.req.raw));
 
   app.post('/agent/runs', async (c) => {
     const auth = await requireAuth(c, deps.authCfg);

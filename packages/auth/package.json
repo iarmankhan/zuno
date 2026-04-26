@@ -16,9 +16,13 @@
   },
   "dependencies": {
     "@zuno/shared": "workspace:*",
-    "neverthrow": "^8.1.0"
+    "better-auth": "1.4.22",
+    "neverthrow": "^8.1.0",
+    "pg": "^8.13.0"
   },
   "devDependencies": {
+    "@better-auth/cli": "1.4.22",
+    "@types/pg": "^8.11.0",
     "@zuno/tsconfig": "workspace:*",
     "typescript": "^5.6.0"
   }
