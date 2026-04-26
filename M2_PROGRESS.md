@@ -27,6 +27,20 @@ Append-only log of M2 ticket completion as Claude Code executes `M2_BREAKDOWN.md
 
 ---
 
+## #23 — delegate_task primitive
+
+- **SHAs:** 9961d12
+- **Status:** done
+- **Summary:** 8th built-in tool + full parent/child lifecycle. `delegate_task({ goal, context, toolsets?, isolated? })` synchronously creates a child session + task row + dispatch event; returns `{ taskId, childSessionId, status: 'pending' }`. Loop transitions parent to `waiting_on_children` when any delegate_task succeeds. On resume (parent worker re-picked-up after children terminal), `resumeFromChildren` flips the parent's last-assistant-message tool-invocations from 'call' to 'result' with the per-child outcomes, emits `agent.subagent.completed` per child, transitions parent state to `running`, falls through to normal turn flow. Every terminal session transition calls `notifyParentOfChildTerminal`: finalizes the task row, sibling-checks, flips parent state to `running` if all done so the worker re-enqueues. 10 new tests in `delegate-task.test.ts`. 205 tests across 9 packages.
+- **Flags for review:**
+  - **Worker re-enqueue is via parent state flip (not a separate scan).** When the last child terminal-flips, that child's loop-call also flips the parent state to `running` via `notifyParentOfChildTerminal`. The worker's existing `reapStaleSessions` claim mechanism finds the parent on the next tick (it has no fresh heartbeat). Acceptable, but adds a small worst-case delay equal to one worker tick (1s default). For M2 fine; revisit if dogfooding shows stragglers.
+  - **TaskBrief gained `toolCallId`** as a non-optional field. Existing `tasks-reaper` conformance fixtures updated. Any downstream code that constructs a TaskBrief now must supply `toolCallId`.
+  - **Concurrency cap counts in-flight by status filter** (`pending` | `running`). Tasks that errored mid-creation but never persisted aren't counted (correct). Race with concurrent delegate_task calls in the same parent turn is bounded by the dispatcher's sequential loop — no race in practice.
+  - **Children blocked tools list = `delegate_task` only** for M2. The spec also lists `clarify`, `memory writes`, `send_message` — those tools don't exist yet. When they ship in later M2 tickets they'll need to be filtered from the child's toolset; that filtering will live in the child session's loop, not in delegate_task itself.
+  - **Child seed uses parent's actor + workingCopyId.** No isolated-mode handling yet — `isolated=true` flag is accepted in the input but doesn't trigger a fresh sandbox snapshot. M3 once compose flows are stabilized.
+
+---
+
 ## #27 — Better Auth (email/password + org + api-key) — PARKED
 
 - **SHAs:** none
