@@ -27,7 +27,7 @@ export function compose(env: Env): Composed {
   const sandbox = createDockerSandbox({ baseImage: env.SANDBOX_BASE_IMAGE });
   const memory = createBuiltinMemory(storage);
   const skills = createFsSkillRepository({
-    orgSkillsRoot: 'org-active-skills',
+    orgSkillsRoot: 'skills',
     userSkillsRoot: 'user-skills',
     repoSkillsRoot: '.zuno/skills',
   });
