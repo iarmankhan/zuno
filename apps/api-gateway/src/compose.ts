@@ -10,6 +10,7 @@ import { createBuiltinMemory } from '@zuno/memory';
 import { createDockerSandbox } from '@zuno/sandbox-local-docker';
 import { createFsSkillRepository } from '@zuno/skills';
 import { createPostgresStorage } from '@zuno/storage';
+import type { Sandbox } from '@zuno/sandbox/interface';
 import type { Storage } from '@zuno/storage/interface';
 import type { LanguageModelV1 } from 'ai';
 import type { Env } from './env.js';
@@ -17,6 +18,7 @@ import type { Env } from './env.js';
 export interface Composed {
   readonly agentLoop: AgentLoop;
   readonly storage: Storage;
+  readonly sandbox: Sandbox;
   readonly authConfig: { readonly devBypass: boolean; readonly internalToken: string };
 }
 
@@ -35,7 +37,7 @@ export function compose(env: Env): Composed {
     devBypass: env.ZUNO_DEV_AUTH_BYPASS === 'true',
     internalToken: env.CRON_INTERNAL_TOKEN,
   };
-  return { agentLoop, storage, authConfig };
+  return { agentLoop, storage, sandbox, authConfig };
 }
 
 function composeModel(env: Env): LanguageModelV1 {

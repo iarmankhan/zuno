@@ -13,6 +13,7 @@ import {
   type TaskId,
   type UserId,
   type WorkingCopyId,
+  type WorkspaceId,
 } from '@zuno/shared';
 import type {
   AppendEventInput,
@@ -201,6 +202,26 @@ function makeStorage(executor: Executor): Storage {
           executor,
           `UPDATE agent_sessions SET heartbeat_at = $1 WHERE id = $2 RETURNING id`,
           [at, id],
+        );
+        if (result.rows.length === 0) {
+          return err({ kind: 'not_found', resource: 'agent_session', id });
+        }
+        return ok(undefined);
+      } catch (e) {
+        return err(unavailable(e));
+      }
+    },
+
+    async setSessionWorkspace(
+      id: SessionId,
+      workspaceIdValue: WorkspaceId,
+      workingCopyIdValue: WorkingCopyId,
+    ): Promise<Result<void, StorageError>> {
+      try {
+        const result = await exec(
+          executor,
+          `UPDATE agent_sessions SET workspace_id = $1, working_copy_id = $2 WHERE id = $3 RETURNING id`,
+          [workspaceIdValue, workingCopyIdValue, id],
         );
         if (result.rows.length === 0) {
           return err({ kind: 'not_found', resource: 'agent_session', id });

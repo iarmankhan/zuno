@@ -121,6 +121,7 @@ function makeInMemoryStorage(): InMemoryStorage {
     },
     setHeartbeat: async () => ok(undefined),
     setSessionIterations: async () => ok(undefined),
+    setSessionWorkspace: async () => ok(undefined),
     reapStaleSessions: async () => ok([]),
     appendMessage: async (
       input: AppendMessageInput,

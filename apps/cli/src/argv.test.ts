@@ -16,6 +16,8 @@ describe('parseArgv', () => {
       kind: 'run',
       task: 'fix the failing test',
       iterationBudget: null,
+      repoUrl: null,
+      defaultBranch: null,
     });
   });
 
@@ -24,6 +26,28 @@ describe('parseArgv', () => {
       kind: 'run',
       task: 'task',
       iterationBudget: 50,
+      repoUrl: null,
+      defaultBranch: null,
+    });
+  });
+
+  it('parses run with --repo and --branch', () => {
+    expect(parseArgv(['run', 'fix it', '--repo', 'https://github.com/zuno/sample', '--branch', 'main'])).toEqual({
+      kind: 'run',
+      task: 'fix it',
+      iterationBudget: null,
+      repoUrl: 'https://github.com/zuno/sample',
+      defaultBranch: 'main',
+    });
+  });
+
+  it('parses run with --repo and --budget combined', () => {
+    expect(parseArgv(['run', 'task', '--repo', 'https://github.com/a/b', '--budget', '100'])).toEqual({
+      kind: 'run',
+      task: 'task',
+      iterationBudget: 100,
+      repoUrl: 'https://github.com/a/b',
+      defaultBranch: null,
     });
   });
 

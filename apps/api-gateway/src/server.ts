@@ -6,7 +6,11 @@ import { startWorker } from './worker.js';
 
 const env = loadEnv();
 const composed = compose(env);
-const app = buildRoutes({ storage: composed.storage, authCfg: composed.authConfig });
+const app = buildRoutes({
+  storage: composed.storage,
+  sandbox: composed.sandbox,
+  authCfg: composed.authConfig,
+});
 const worker = startWorker(composed.storage, composed.agentLoop);
 
 const port = env.PORT;

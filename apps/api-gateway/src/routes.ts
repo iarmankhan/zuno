@@ -7,11 +7,16 @@ import {
   orgId,
   sessionId as brandSessionId,
   userId,
+  type SessionId,
 } from '@zuno/shared';
-import type { Storage } from '@zuno/storage/interface';
+import type { Sandbox, SandboxError } from '@zuno/sandbox/interface';
+import type { Session, Storage } from '@zuno/storage/interface';
+import { parseRepoUrl } from './repo-id.js';
 
 const CreateRunRequest = z.object({
   prompt: z.string().min(1),
+  repoUrl: z.string().min(1),
+  defaultBranch: z.string().min(1).optional(),
   iterationBudget: z.number().int().positive().max(5000).optional(),
 });
 
@@ -47,6 +52,7 @@ async function requireAuth(c: Context, authCfg: AuthCfg): Promise<Identity | Res
 
 export interface RouteDeps {
   readonly storage: Storage;
+  readonly sandbox: Sandbox;
   readonly authCfg: AuthCfg;
 }
 
@@ -69,14 +75,48 @@ export function buildRoutes(deps: RouteDeps): Hono {
       );
     }
 
+    const repo = parseRepoUrl(parsed.data.repoUrl);
+    if (repo === null) {
+      return c.json(
+        { error: 'invalid_input', reason: `repoUrl is not a recognizable GitHub URL: ${parsed.data.repoUrl}` },
+        400,
+      );
+    }
+    const defaultBranch = parsed.data.defaultBranch ?? 'main';
+
     const created = await deps.storage.createSession({
       orgId: auth.orgId,
       actor: { kind: 'user', userId: auth.userId },
       ...(parsed.data.iterationBudget !== undefined ? { iterationBudget: parsed.data.iterationBudget } : {}),
     });
     if (!created.isOk()) return c.json({ error: 'storage_failed', reason: JSON.stringify(created.error) }, 500);
-
     const session = created.value;
+
+    const provisioned = await provisionForSession(deps, session, {
+      orgId: auth.orgId,
+      repoOwner: repo.githubOwner,
+      repoName: repo.githubName,
+      repoUuid: repo.repoId,
+      defaultBranch,
+    });
+    if (!provisioned.ok) {
+      await deps.storage.updateSessionState(session.id, {
+        kind: 'failed',
+        reason: provisioned.detail,
+      });
+      await deps.storage.appendEvent({
+        sessionId: session.id,
+        event: {
+          kind: 'agent.run.failed',
+          payload: { reason: 'sandbox_unrecoverable', retryEligible: false },
+        },
+      });
+      return c.json(
+        { error: 'sandbox_unrecoverable', reason: provisioned.detail, sessionId: session.id },
+        500,
+      );
+    }
+
     const appended = await deps.storage.appendMessage({
       sessionId: session.id,
       role: 'user',
@@ -202,4 +242,87 @@ export function buildRoutes(deps: RouteDeps): Hono {
   void userId;
 
   return app;
+}
+
+interface ProvisionInput {
+  readonly orgId: Identity['orgId'];
+  readonly repoOwner: string;
+  readonly repoName: string;
+  readonly repoUuid: ReturnType<typeof parseRepoUrl> extends infer T
+    ? T extends { repoId: infer R }
+      ? R
+      : never
+    : never;
+  readonly defaultBranch: string;
+}
+
+type ProvisionResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly detail: string };
+
+async function provisionForSession(
+  deps: RouteDeps,
+  session: Session,
+  input: ProvisionInput,
+): Promise<ProvisionResult> {
+  const provisioned = await deps.sandbox.provisionWorkspace({
+    orgId: input.orgId,
+    repoId: input.repoUuid,
+    gitRemote: `https://github.com/${input.repoOwner}/${input.repoName}.git`,
+    defaultBranch: input.defaultBranch,
+  });
+  if (!provisioned.isOk()) {
+    return { ok: false, detail: sandboxFailureDetail('provisionWorkspace', provisioned.error) };
+  }
+
+  const upsert = await deps.storage.upsertWorkspace({
+    orgId: input.orgId,
+    repoId: input.repoUuid,
+    sandboxKind: 'local-docker',
+    sandboxRef: provisioned.value.sandboxRef,
+    baseSnapshot: provisioned.value.baseSnapshot,
+    status: 'ready',
+  });
+  if (!upsert.isOk()) {
+    return { ok: false, detail: `storage.upsertWorkspace failed: ${JSON.stringify(upsert.error)}` };
+  }
+
+  const wcSandbox = await deps.sandbox.createWorkingCopy({
+    workspaceId: upsert.value.id,
+    sessionId: session.id,
+    fromSnapshot: provisioned.value.baseSnapshot,
+    branchName: deriveBranchName(session.id),
+  });
+  if (!wcSandbox.isOk()) {
+    return { ok: false, detail: sandboxFailureDetail('createWorkingCopy', wcSandbox.error) };
+  }
+
+  const wcRow = await deps.storage.createWorkingCopy({
+    workspaceId: upsert.value.id,
+    sessionId: session.id,
+    sandboxRef: wcSandbox.value.sandboxRef,
+    branchName: deriveBranchName(session.id),
+  });
+  if (!wcRow.isOk()) {
+    return { ok: false, detail: `storage.createWorkingCopy failed: ${JSON.stringify(wcRow.error)}` };
+  }
+
+  const linked = await deps.storage.setSessionWorkspace(
+    session.id,
+    upsert.value.id,
+    wcRow.value.id,
+  );
+  if (!linked.isOk()) {
+    return { ok: false, detail: `storage.setSessionWorkspace failed: ${JSON.stringify(linked.error)}` };
+  }
+
+  return { ok: true };
+}
+
+function sandboxFailureDetail(method: string, e: SandboxError): string {
+  return `sandbox.${method} failed: ${e.kind}${'reason' in e ? `: ${e.reason}` : ''}`;
+}
+
+function deriveBranchName(sid: SessionId): string {
+  return `agent/zuno-${String(sid).slice(0, 8)}`;
 }

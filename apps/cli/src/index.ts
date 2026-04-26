@@ -34,8 +34,17 @@ async function main(): Promise<number> {
 
 async function dispatch(cmd: ParsedCommand, client: ZunoClient): Promise<number> {
   if (cmd.kind === 'run') {
+    const repoUrl = cmd.repoUrl ?? process.env['ZUNO_DEFAULT_REPO'] ?? null;
+    if (repoUrl === null) {
+      process.stderr.write(
+        'error: zuno run requires --repo <github-url> (or set ZUNO_DEFAULT_REPO)\n',
+      );
+      return 2;
+    }
     const created = await client.createRun({
       prompt: cmd.task,
+      repoUrl,
+      ...(cmd.defaultBranch !== null ? { defaultBranch: cmd.defaultBranch } : {}),
       ...(cmd.iterationBudget !== null ? { iterationBudget: cmd.iterationBudget } : {}),
     });
     process.stdout.write(`session ${created.sessionId}\n`);

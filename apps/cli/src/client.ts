@@ -7,6 +7,8 @@ export interface ZunoClientConfig {
 
 export interface CreateRunInput {
   readonly prompt: string;
+  readonly repoUrl: string;
+  readonly defaultBranch?: string;
   readonly iterationBudget?: number;
 }
 
@@ -33,6 +35,8 @@ export class ZunoClient {
       headers: this.headers({ 'content-type': 'application/json' }),
       body: JSON.stringify({
         prompt: input.prompt,
+        repoUrl: input.repoUrl,
+        ...(input.defaultBranch !== undefined ? { defaultBranch: input.defaultBranch } : {}),
         ...(input.iterationBudget !== undefined ? { iterationBudget: input.iterationBudget } : {}),
       }),
     });

@@ -1,5 +1,11 @@
 export type ParsedCommand =
-  | { readonly kind: 'run'; readonly task: string; readonly iterationBudget: number | null }
+  | {
+      readonly kind: 'run';
+      readonly task: string;
+      readonly iterationBudget: number | null;
+      readonly repoUrl: string | null;
+      readonly defaultBranch: string | null;
+    }
   | { readonly kind: 'follow'; readonly sessionId: string; readonly after: number | null }
   | { readonly kind: 'runs-list'; readonly limit: number | null }
   | { readonly kind: 'help' }
@@ -16,7 +22,11 @@ export function parseArgv(argv: readonly string[]): ParsedCommand {
     if (task === null) return { kind: 'error', reason: 'run requires a task description' };
     const budget = takeNumberFlag(args, '--budget');
     if (budget instanceof Error) return { kind: 'error', reason: budget.message };
-    return { kind: 'run', task, iterationBudget: budget };
+    const repoUrl = takeStringFlag(args, '--repo');
+    if (repoUrl instanceof Error) return { kind: 'error', reason: repoUrl.message };
+    const defaultBranch = takeStringFlag(args, '--branch');
+    if (defaultBranch instanceof Error) return { kind: 'error', reason: defaultBranch.message };
+    return { kind: 'run', task, iterationBudget: budget, repoUrl, defaultBranch };
   }
   if (cmd === 'follow') {
     const sid = takePositional(args);
@@ -54,10 +64,19 @@ function takeNumberFlag(args: string[], flag: string): number | null | Error {
   return n;
 }
 
+function takeStringFlag(args: string[], flag: string): string | null | Error {
+  const i = args.indexOf(flag);
+  if (i === -1) return null;
+  const raw = args[i + 1];
+  if (raw === undefined) return new Error(`${flag} requires a value`);
+  args.splice(i, 2);
+  return raw;
+}
+
 export const HELP_TEXT = `zuno — coding agent CLI
 
 usage:
-  zuno run "<task description>" [--budget <n>]
+  zuno run "<task description>" --repo <github-url> [--branch <name>] [--budget <n>]
   zuno follow <sessionId> [--after <seq>]
   zuno runs list [--limit <n>]
   zuno help
@@ -65,4 +84,5 @@ usage:
 env:
   ZUNO_API_URL    api-gateway base URL (default http://localhost:8080)
   ZUNO_AUTH_TOKEN bearer token (M1 dev mode accepts any non-empty value)
+  ZUNO_DEFAULT_REPO fallback repo URL when --repo isn't passed
 `;

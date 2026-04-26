@@ -119,6 +119,7 @@ function makeInMemoryStorage(): InMemoryStorage {
       sessions.set(id, { ...s, iterationsUsed: used });
       return ok(undefined);
     },
+    setSessionWorkspace: async () => ok(undefined),
     reapStaleSessions: async (
       _thresholdMs: number,
     ): Promise<Result<readonly SessionId[], StorageError>> => ok([]),
