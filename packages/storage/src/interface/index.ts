@@ -78,6 +78,12 @@ export interface TaskBrief {
   readonly context: string;
   readonly toolsets: readonly string[];
   readonly isolated: boolean;
+  /**
+   * The tool-call-id of the parent's `delegate_task` invocation that spawned
+   * this task. Used by the parent-resume path to flip the right
+   * tool-invocation result when all children are terminal.
+   */
+  readonly toolCallId: string;
 }
 
 export type TaskStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
@@ -98,6 +104,8 @@ export interface Task {
 export interface CreateTaskInput {
   readonly parentSessionId: SessionId;
   readonly brief: TaskBrief;
+  /** When set, the task row is created with `child_session_id` already wired. */
+  readonly childSessionId?: SessionId;
 }
 
 export interface EventRow {
@@ -235,7 +243,16 @@ export interface Storage {
   createTask(input: CreateTaskInput): Promise<Result<Task, StorageError>>;
   getTask(id: TaskId): Promise<Result<Task, StorageError>>;
   listChildTasks(parentSessionId: SessionId): Promise<Result<readonly Task[], StorageError>>;
+  findTaskByChildSession(childSessionId: SessionId): Promise<Result<Task | null, StorageError>>;
   updateTaskStatus(id: TaskId, status: TaskStatus): Promise<Result<void, StorageError>>;
+  completeTask(
+    id: TaskId,
+    outcome: {
+      readonly status: 'completed' | 'failed' | 'cancelled';
+      readonly artifactPath: string | null;
+      readonly oneLineNote: string | null;
+    },
+  ): Promise<Result<void, StorageError>>;
 
   appendEvent(input: AppendEventInput): Promise<Result<EventRow, StorageError>>;
   getEvents(sessionId: SessionId, after?: EventSequence): Promise<Result<readonly EventRow[], StorageError>>;

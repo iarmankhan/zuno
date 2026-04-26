@@ -370,10 +370,10 @@ function makeStorage(executor: Executor): Storage {
       try {
         const result = await exec(
           executor,
-          `INSERT INTO tasks (id, parent_session_id, brief, status)
-           VALUES ($1, $2, $3::jsonb, 'pending')
+          `INSERT INTO tasks (id, parent_session_id, brief, status, child_session_id)
+           VALUES ($1, $2, $3::jsonb, 'pending', $4)
            RETURNING *`,
-          [id, input.parentSessionId, JSON.stringify(input.brief)],
+          [id, input.parentSessionId, JSON.stringify(input.brief), input.childSessionId ?? null],
         );
         const row = result.rows[0];
         if (row === undefined) return err({ kind: 'invariant_violation', reason: 'INSERT returned no row' });
@@ -418,6 +418,50 @@ function makeStorage(executor: Executor): Storage {
            WHERE id = $3
            RETURNING id`,
           [status, isTerminal, id],
+        );
+        if (result.rows.length === 0) return err({ kind: 'not_found', resource: 'task', id });
+        return ok(undefined);
+      } catch (e) {
+        return err(unavailable(e));
+      }
+    },
+
+    async findTaskByChildSession(
+      childSessionIdValue: SessionId,
+    ): Promise<Result<Task | null, StorageError>> {
+      try {
+        const result = await exec(
+          executor,
+          `SELECT * FROM tasks WHERE child_session_id = $1 LIMIT 1`,
+          [childSessionIdValue],
+        );
+        const row = result.rows[0];
+        if (row === undefined) return ok(null);
+        return ok(rowToTask(row));
+      } catch (e) {
+        return err(unavailable(e));
+      }
+    },
+
+    async completeTask(
+      id: TaskId,
+      outcome: {
+        readonly status: 'completed' | 'failed' | 'cancelled';
+        readonly artifactPath: string | null;
+        readonly oneLineNote: string | null;
+      },
+    ): Promise<Result<void, StorageError>> {
+      try {
+        const result = await exec(
+          executor,
+          `UPDATE tasks
+             SET status = $1,
+                 artifact_path = $2,
+                 one_line_note = $3,
+                 ended_at = now()
+           WHERE id = $4
+           RETURNING id`,
+          [outcome.status, outcome.artifactPath, outcome.oneLineNote, id],
         );
         if (result.rows.length === 0) return err({ kind: 'not_found', resource: 'task', id });
         return ok(undefined);

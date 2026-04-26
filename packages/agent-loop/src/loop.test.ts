@@ -171,7 +171,13 @@ function makeInMemoryStorage(): InMemoryStorage {
     createTask: notImpl('createTask'),
     getTask: notImpl('getTask'),
     listChildTasks: notImpl('listChildTasks'),
+    // findTaskByChildSession returns ok(null) to model "this is a top-level
+    // session with no parent task" — every test in this file uses
+    // top-level sessions, and the loop calls this on terminal transitions to
+    // notify a parent (no-op when null).
+    findTaskByChildSession: async () => ok(null),
     updateTaskStatus: notImpl('updateTaskStatus'),
+    completeTask: notImpl('completeTask'),
     appendEvent: async (input: AppendEventInput): Promise<Result<EventRow, StorageError>> => {
       nextSeq += 1;
       const row: EventRow = {

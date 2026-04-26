@@ -98,7 +98,8 @@ export async function dispatchAndPersistToolCalls(args: {
     };
     await args.storage.appendEvent({ sessionId: args.sessionId, event: tcEvent });
 
-    const dispatched = await dispatchTool(args.tools, tc.toolName, tc.args, args.toolCtx);
+    const perCallCtx: ToolContext = { ...args.toolCtx, toolCallId: tc.toolCallId };
+    const dispatched = await dispatchTool(args.tools, tc.toolName, tc.args, perCallCtx);
     let result: unknown;
     let status: 'ok' | 'error';
     if (dispatched.result.isOk()) {

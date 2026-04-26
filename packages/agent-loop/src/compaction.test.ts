@@ -147,7 +147,9 @@ function makeInMemoryStorage(): InMemoryStorage {
     createTask: notImpl('createTask'),
     getTask: notImpl('getTask'),
     listChildTasks: notImpl('listChildTasks'),
+    findTaskByChildSession: notImpl('findTaskByChildSession'),
     updateTaskStatus: notImpl('updateTaskStatus'),
+    completeTask: notImpl('completeTask'),
     appendEvent: notImpl('appendEvent'),
     getEvents: notImpl('getEvents'),
     subscribeEvents: () => ({

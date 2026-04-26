@@ -10,6 +10,12 @@ export interface ToolContext {
     | { readonly kind: 'service_account'; readonly serviceAccountId: string };
   readonly workingCopyId: WorkingCopyId | null;
   readonly signal: AbortSignal;
+  /**
+   * The tool-call-id assigned by the model for this invocation. Most tools
+   * ignore it; `delegate_task` uses it to link child tasks back to the
+   * parent's tool-invocation part for the resume flow.
+   */
+  readonly toolCallId: string;
 }
 
 export interface ToolError {

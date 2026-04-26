@@ -33,7 +33,58 @@ import { LoadSkillOutput } from './built-in-tools.js';
 import type { LoadedSkill, SkillSummary } from '@zuno/shared';
 import type { SkillError, SkillRepository } from '@zuno/skills/interface';
 import type { Result } from 'neverthrow';
+import type { Storage } from '@zuno/storage/interface';
 import { createBuiltinTools, dispatchTool } from './built-in-tools.js';
+
+function makeStubStorage(): Storage {
+  // delegate_task is the only built-in tool that touches Storage; tests in
+  // this file don't call it. Throw-on-use stub for every method.
+  const reject = <T>(m: string) => (): Promise<T> => Promise.reject(new Error(`storage.${m} not stubbed`));
+  return {
+    createSession: reject('createSession'),
+    getSession: reject('getSession'),
+    listSessionsForUser: reject('listSessionsForUser'),
+    updateSessionState: reject('updateSessionState'),
+    setSessionIterations: reject('setSessionIterations'),
+    setSessionWorkspace: reject('setSessionWorkspace'),
+    setHeartbeat: reject('setHeartbeat'),
+    reapStaleSessions: reject('reapStaleSessions'),
+    appendMessage: reject('appendMessage'),
+    updateMessageParts: reject('updateMessageParts'),
+    getMessages: reject('getMessages'),
+    createTask: reject('createTask'),
+    getTask: reject('getTask'),
+    listChildTasks: reject('listChildTasks'),
+    findTaskByChildSession: reject('findTaskByChildSession'),
+    updateTaskStatus: reject('updateTaskStatus'),
+    completeTask: reject('completeTask'),
+    appendEvent: reject('appendEvent'),
+    getEvents: reject('getEvents'),
+    subscribeEvents: () => ({
+      [Symbol.asyncIterator]() {
+        return { next: () => Promise.resolve({ value: undefined, done: true as const }) };
+      },
+    }),
+    createSchedule: reject('createSchedule'),
+    getSchedule: reject('getSchedule'),
+    listDueSchedules: reject('listDueSchedules'),
+    markScheduleFired: reject('markScheduleFired'),
+    pauseSchedule: reject('pauseSchedule'),
+    upsertWorkspace: reject('upsertWorkspace'),
+    getWorkspace: reject('getWorkspace'),
+    createWorkingCopy: reject('createWorkingCopy'),
+    destroyWorkingCopy: reject('destroyWorkingCopy'),
+    listOrgMemory: reject('listOrgMemory'),
+    listUserMemory: reject('listUserMemory'),
+    appendMemory: reject('appendMemory'),
+    removeMemory: reject('removeMemory'),
+    appendMemoryDraft: reject('appendMemoryDraft'),
+    listMemoryDrafts: reject('listMemoryDrafts'),
+    promoteMemoryDraft: reject('promoteMemoryDraft'),
+    transaction: reject('transaction'),
+    close: () => Promise.resolve(),
+  };
+}
 
 const ORG = orgId('00000000-0000-7000-8000-000000000001');
 const USER = userId('00000000-0000-7000-8000-000000000002');
@@ -47,6 +98,7 @@ function ctx(): ToolContext {
     actor: { kind: 'user', userId: USER },
     workingCopyId: WC,
     signal: new AbortController().signal,
+    toolCallId: 'tc_test',
   };
 }
 
@@ -123,11 +175,11 @@ function findTool(tools: readonly Tool[], name: string): Tool {
 }
 
 describe('built-in tools', () => {
-  it('exposes exactly seven tools with the expected names', () => {
-    const tools = createBuiltinTools(makeMockSandbox(), makeMockSkills());
-    expect(tools.length).toBe(7);
+  it('exposes exactly eight tools with the expected names', () => {
+    const tools = createBuiltinTools(makeMockSandbox(), makeMockSkills(), makeStubStorage());
+    expect(tools.length).toBe(8);
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ['bash', 'edit', 'fetch', 'glob', 'load_skill', 'read', 'write'].sort(),
+      ['bash', 'delegate_task', 'edit', 'fetch', 'glob', 'load_skill', 'read', 'write'].sort(),
     );
   });
 
@@ -145,6 +197,7 @@ describe('built-in tools', () => {
           ),
       }),
       makeMockSkills(),
+      makeStubStorage(),
     );
     const result = await findTool(tools, 'read').execute({ path: 'foo.txt' }, ctx());
     expect(result.isOk()).toBe(true);
@@ -157,6 +210,7 @@ describe('built-in tools', () => {
         readFile: () => Promise.resolve(err({ kind: 'unavailable', reason: 'docker daemon down' })),
       }),
       makeMockSkills(),
+      makeStubStorage(),
     );
     const result = await findTool(tools, 'read').execute({ path: 'foo.txt' }, ctx());
     expect(result.isErr()).toBe(true);
@@ -168,7 +222,7 @@ describe('built-in tools', () => {
   });
 
   it('every sandbox-backed tool errors no_working_copy when ctx.workingCopyId is null', async () => {
-    const tools = createBuiltinTools(makeMockSandbox(), makeMockSkills());
+    const tools = createBuiltinTools(makeMockSandbox(), makeMockSkills(), makeStubStorage());
     for (const name of ['read', 'write', 'edit', 'bash', 'fetch', 'glob']) {
       const tool = findTool(tools, name);
       const sample =
@@ -199,6 +253,7 @@ describe('built-in tools', () => {
           Promise.resolve(ok({ path: input.path, bytesWritten: input.content.length })),
       }),
       makeMockSkills(),
+      makeStubStorage(),
     );
     const r = await findTool(tools, 'write').execute({ path: 'a.txt', content: 'hello' }, ctx());
     expect(r.isOk()).toBe(true);
@@ -212,6 +267,7 @@ describe('built-in tools', () => {
           Promise.resolve(ok({ path: input.path, occurrencesReplaced: 1 })),
       }),
       makeMockSkills(),
+      makeStubStorage(),
     );
     const r = await findTool(tools, 'edit').execute(
       { path: 'a.txt', oldString: 'foo', newString: 'bar' },
@@ -238,6 +294,7 @@ describe('built-in tools', () => {
         },
       }),
       makeMockSkills(),
+      makeStubStorage(),
     );
     const ac = new AbortController();
     const c: ToolContext = { ...ctx(), signal: ac.signal };
@@ -252,6 +309,7 @@ describe('built-in tools', () => {
         exec: () => Promise.resolve(err({ kind: 'timeout', reason: 'sleep 30 timed out' })),
       }),
       makeMockSkills(),
+      makeStubStorage(),
     );
     const r = await findTool(tools, 'bash').execute({ command: 'sleep 30' }, ctx());
     expect(r.isErr()).toBe(true);
@@ -267,6 +325,7 @@ describe('built-in tools', () => {
           ),
       }),
       makeMockSkills(),
+      makeStubStorage(),
     );
     const r = await findTool(tools, 'fetch').execute(
       { url: 'https://example.com/ping' },
@@ -282,6 +341,7 @@ describe('built-in tools', () => {
         glob: () => Promise.resolve(ok({ paths: ['a.ts', 'b.ts'] })),
       }),
       makeMockSkills(),
+      makeStubStorage(),
     );
     const r = await findTool(tools, 'glob').execute({ pattern: '*.ts' }, ctx());
     expect(r.isOk()).toBe(true);
@@ -303,6 +363,7 @@ describe('built-in tools', () => {
           return Promise.resolve(ok(loaded));
         },
       }),
+      makeStubStorage(),
     );
     const r = await findTool(tools, 'load_skill').execute({ name: 'git' }, ctx());
     expect(r.isOk()).toBe(true);
@@ -315,7 +376,7 @@ describe('built-in tools', () => {
   });
 
   it('load_skill: not_found surfaces as tool_failed', async () => {
-    const tools = createBuiltinTools(makeMockSandbox(), makeMockSkills());
+    const tools = createBuiltinTools(makeMockSandbox(), makeMockSkills(), makeStubStorage());
     const r = await findTool(tools, 'load_skill').execute({ name: 'nope' }, ctx());
     expect(r.isErr()).toBe(true);
     if (r.isErr()) expect(r.error.toolName).toBe('load_skill');
@@ -323,14 +384,14 @@ describe('built-in tools', () => {
 
   describe('dispatchTool', () => {
     it('returns unknown tool error on missing tool', async () => {
-      const tools = createBuiltinTools(makeMockSandbox(), makeMockSkills());
+      const tools = createBuiltinTools(makeMockSandbox(), makeMockSkills(), makeStubStorage());
       const out = await dispatchTool(tools, 'no-such-tool', {}, ctx());
       expect(out.result.isErr()).toBe(true);
       if (out.result.isErr()) expect(out.result.error.reason).toContain('unknown tool');
     });
 
     it('returns input validation error on bad input', async () => {
-      const tools = createBuiltinTools(makeMockSandbox(), makeMockSkills());
+      const tools = createBuiltinTools(makeMockSandbox(), makeMockSkills(), makeStubStorage());
       const out = await dispatchTool(tools, 'read', { path: '' }, ctx());
       expect(out.result.isErr()).toBe(true);
       if (out.result.isErr()) {
@@ -346,6 +407,7 @@ describe('built-in tools', () => {
             Promise.resolve(ok({ path: 'foo.txt', content: 'x', truncated: false, totalLines: 1 })),
         }),
         makeMockSkills(),
+        makeStubStorage(),
       );
       const out = await dispatchTool(tools, 'read', { path: 'foo.txt' }, ctx());
       expect(out.result.isOk()).toBe(true);

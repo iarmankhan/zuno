@@ -1,6 +1,7 @@
 import { err, ok, type Result } from 'neverthrow';
 import {
   messageId as brandMessageId,
+  sessionId as brandSessionId,
   type AgentEvent,
   type FailureReason,
   type SessionId,
@@ -9,6 +10,8 @@ import type { AgentLoopDeps } from './deps.js';
 import { Budget, type BudgetState } from './budget.js';
 import { compactIfNeeded, splitSession } from './compaction.js';
 import { createBuiltinTools } from './built-in-tools.js';
+import { extractDelegatedTaskIds } from './delegate-task.js';
+import { notifyParentOfChildTerminal, resumeFromChildren } from './loop-resume.js';
 import { callModel } from './model.js';
 import {
   buildAiSdkToolRegistry,
@@ -60,6 +63,25 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
       }
       if (stateKind === 'pending' || stateKind === 'worker_lost') {
         await deps.storage.updateSessionState(input.sessionId, { kind: 'running' });
+      }
+      if (stateKind === 'waiting_on_children') {
+        const resume = await resumeFromChildren(
+          deps.storage,
+          session,
+          session.state.childIds,
+        );
+        if (resume.kind === 'still_waiting') {
+          // Children not all terminal yet — yield without consuming an iteration.
+          return ok({
+            outcome: { kind: 'waiting' },
+            budget: snapshotIdleBudget(session),
+          });
+        }
+        if (resume.kind === 'storage_failed') {
+          return err({ kind: 'storage_failed', reason: resume.reason });
+        }
+        // proceed: state has been flipped to running; fall through to the
+        // normal turn flow.
       }
 
       const budget = new Budget({
@@ -123,7 +145,7 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
           ]
         : [{ role: 'system' as const, content: SYSTEM_PROMPT }, ...messages];
 
-      const tools = createBuiltinTools(deps.sandbox, deps.skills);
+      const tools = createBuiltinTools(deps.sandbox, deps.skills, deps.storage);
       const toolRegistry = buildAiSdkToolRegistry(tools);
       const toolCtx = buildToolContext(session, ac.signal);
 
@@ -204,8 +226,15 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
       };
       await deps.storage.appendEvent({ sessionId: input.sessionId, event: completedEvent });
 
+      let dispatched: ReadonlyArray<{
+        readonly toolCallId: string;
+        readonly toolName: string;
+        readonly args: unknown;
+        readonly status: 'ok' | 'error';
+        readonly result: unknown;
+      }> = [];
       if (pendingToolCalls.length > 0) {
-        await dispatchAndPersistToolCalls({
+        dispatched = await dispatchAndPersistToolCalls({
           storage: deps.storage,
           sessionId: input.sessionId,
           messageId,
@@ -219,6 +248,32 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
       budget.consumeIteration();
       await deps.storage.setSessionIterations(input.sessionId, budget.snapshot().iterationsUsed);
 
+      // Sub-agent dispatch: if any successful delegate_task call landed this
+      // turn, transition to waiting_on_children and yield. The worker
+      // re-enqueues the parent when all children flip terminal.
+      const delegatedTaskIds = extractDelegatedTaskIds(
+        dispatched.filter((d) => d.status === 'ok'),
+      );
+      if (delegatedTaskIds.length > 0) {
+        await deps.storage.updateSessionState(input.sessionId, {
+          kind: 'waiting_on_children',
+          childIds: delegatedTaskIds,
+        });
+        await deps.storage.appendEvent({
+          sessionId: input.sessionId,
+          event: {
+            kind: 'agent.run.waiting_on_children',
+            payload: {
+              childSessionIds: dispatched
+                .filter((d) => d.toolName === 'delegate_task' && d.status === 'ok')
+                .map((d) => extractChildSessionId(d.result))
+                .filter((id): id is SessionId => id !== null),
+            },
+          },
+        });
+        return ok({ outcome: { kind: 'waiting' }, budget: budget.snapshot() });
+      }
+
       if (isGraceTurn) {
         await deps.storage.updateSessionState(input.sessionId, {
           kind: 'failed',
@@ -228,6 +283,13 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
           sessionId: input.sessionId,
           event: { kind: 'agent.run.failed', payload: { reason: 'budget_exhausted', retryEligible: false } },
         });
+        await notifyParentOfChildTerminal(
+          deps.storage,
+          input.sessionId,
+          'failed',
+          null,
+          'budget_exhausted',
+        );
         return ok({ outcome: { kind: 'failed', reason: 'budget_exhausted' }, budget: budget.snapshot() });
       }
 
@@ -240,6 +302,13 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
             payload: { finalMessageId: messageId, artifacts: [] },
           },
         });
+        await notifyParentOfChildTerminal(
+          deps.storage,
+          input.sessionId,
+          'completed',
+          null,
+          accumulatedText.length > 0 ? accumulatedText.slice(0, 200) : 'completed',
+        );
         return ok({ outcome: { kind: 'done' }, budget: budget.snapshot() });
       }
 
@@ -262,10 +331,33 @@ async function markFailed(
       payload: { reason, retryEligible: isRetryable(reason) },
     },
   });
+  await notifyParentOfChildTerminal(deps.storage, sessionId, 'failed', null, detail.slice(0, 200));
 }
 
 function isRetryable(reason: FailureReason): boolean {
   return reason === 'rate_limited' || reason === 'auth_rotation_pending';
+}
+
+function snapshotIdleBudget(session: {
+  readonly iterationsUsed: number;
+  readonly iterationBudget: number;
+  readonly tokenBudgetUsd: number | null;
+}): BudgetState {
+  return {
+    iterationsUsed: session.iterationsUsed,
+    iterationLimit: session.iterationBudget,
+    tokensInUsed: 0,
+    tokensOutUsed: 0,
+    tokenBudgetUsd: session.tokenBudgetUsd,
+    costUsdSoFar: 0,
+  };
+}
+
+function extractChildSessionId(result: unknown): SessionId | null {
+  if (result === null || typeof result !== 'object') return null;
+  if (!Object.prototype.hasOwnProperty.call(result, 'childSessionId')) return null;
+  const v: unknown = Reflect.get(result, 'childSessionId');
+  return typeof v === 'string' ? brandSessionId(v) : null;
 }
 
 /**

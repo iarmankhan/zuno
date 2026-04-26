@@ -11,6 +11,7 @@ const SAMPLE_BRIEF: TaskBrief = {
   context: 'parent has been running for 4 turns',
   toolsets: ['read', 'bash'],
   isolated: false,
+  toolCallId: 'tc_test_brief',
 };
 
 export function runTasksReaperConformance(factory: ConformanceFactory): void {

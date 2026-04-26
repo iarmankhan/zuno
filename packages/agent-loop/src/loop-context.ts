@@ -117,5 +117,9 @@ export function buildToolContext(session: Session, signal: AbortSignal): ToolCon
     actor: session.actor,
     workingCopyId: session.workingCopyId ?? brandWorkingCopyId('00000000-0000-0000-0000-000000000000'),
     signal,
+    // Default toolCallId — overridden per-call by the dispatcher with the
+    // model-assigned id. Tools that depend on it (delegate_task) should never
+    // see this default at runtime.
+    toolCallId: '__no_tool_call_id__',
   };
 }

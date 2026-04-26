@@ -321,6 +321,7 @@ const TaskBriefSchema: z.ZodType<TaskBrief> = z.object({
   context: z.string(),
   toolsets: z.array(z.string()),
   isolated: z.boolean(),
+  toolCallId: z.string(),
 });
 
 const TaskStatusSchema: z.ZodType<TaskStatus> = z.enum([

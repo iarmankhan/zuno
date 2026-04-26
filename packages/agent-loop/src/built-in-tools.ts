@@ -2,6 +2,8 @@ import { err, ok, type Result } from 'neverthrow';
 import { z } from 'zod';
 import { userId, type Tool, type ToolContext, type ToolError } from '@zuno/shared';
 import type { Sandbox, SandboxError } from '@zuno/sandbox/interface';
+import type { Storage } from '@zuno/storage/interface';
+import { makeDelegateTaskTool } from './delegate-task.js';
 import {
   EditInput,
   EditOutput,
@@ -194,7 +196,11 @@ function makeLoadSkillTool(skills: SkillRepository): Tool<typeof LoadSkillInput,
   };
 }
 
-export function createBuiltinTools(sandbox: Sandbox, skills: SkillRepository): readonly Tool[] {
+export function createBuiltinTools(
+  sandbox: Sandbox,
+  skills: SkillRepository,
+  storage: Storage,
+): readonly Tool[] {
   return [
     makeReadTool(sandbox),
     makeWriteTool(sandbox),
@@ -203,6 +209,7 @@ export function createBuiltinTools(sandbox: Sandbox, skills: SkillRepository): r
     makeFetchTool(sandbox),
     makeGlobTool(sandbox),
     makeLoadSkillTool(skills),
+    makeDelegateTaskTool({ storage }),
   ];
 }
 
