@@ -72,7 +72,6 @@ export const workspaces = pgTable(
   {
     id: uuid('id').primaryKey(),
     orgId: uuid('org_id').notNull(),
-    repoId: uuid('repo_id').notNull(),
     sandboxKind: text('sandbox_kind').notNull(),
     sandboxRef: text('sandbox_ref').notNull(),
     baseSnapshot: text('base_snapshot'),
@@ -85,7 +84,7 @@ export const workspaces = pgTable(
       .default(sql`now()`),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
   },
-  (t) => [uniqueIndex('uq_workspaces_org_repo').on(t.orgId, t.repoId)],
+  (t) => [uniqueIndex('uq_workspaces_org_kind').on(t.orgId, t.sandboxKind)],
 );
 
 export const workingCopies = pgTable(

@@ -49,7 +49,6 @@ export function runWorkspacesMemoryConformance(factory: ConformanceFactory): voi
       expect(r.isOk()).toBe(true);
       if (r.isOk()) {
         expect(r.value.orgId).toBe(ORG_A);
-        expect(r.value.repoId).toBeNull();
         expect(r.value.sandboxKind).toBe('local-docker');
         expect(r.value.status).toBe('ready');
         expect(r.value.baseSnapshot).toBe('sha256:abc123');
@@ -106,7 +105,6 @@ export function runWorkspacesMemoryConformance(factory: ConformanceFactory): voi
       const hit = await storage.getWorkspace(ORG_A, 'local-docker');
       if (hit.isOk() && hit.value !== null) {
         expect(hit.value.sandboxKind).toBe('local-docker');
-        expect(hit.value.repoId).toBeNull();
       } else {
         throw new Error('expected hit');
       }

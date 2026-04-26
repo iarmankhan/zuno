@@ -619,8 +619,6 @@ function makeStorage(executor: Executor): Storage {
 
     async upsertWorkspace(input: UpsertWorkspaceInput): Promise<Result<Workspace, StorageError>> {
       // Workspaces are keyed on (org_id, sandbox_kind) since the M2 walk-back.
-      // repo_id is left null on new rows; existing rows may carry a value
-      // until a M3 cleanup migration drops the column entirely.
       try {
         const result = await exec(
           executor,

@@ -8,7 +8,6 @@ import type {
   MemoryEntryId,
   MessageId,
   OrgId,
-  RepoId,
   ScheduleId,
   SessionId,
   TaskId,
@@ -159,13 +158,6 @@ export interface AppendMemoryDraftInput {
 export interface Workspace {
   readonly id: WorkspaceId;
   readonly orgId: OrgId;
-  /**
-   * `repoId` is nullable since the M2 walk-back: workspaces are no longer
-   * repo-bound (the harness doesn't know what git is). Existing rows may
-   * still carry a repoId for historical reasons; new rows leave it null.
-   * The keying is `(orgId, sandboxKind)` enforced by the unique index.
-   */
-  readonly repoId: RepoId | null;
   readonly sandboxKind: string;
   readonly sandboxRef: string;
   readonly baseSnapshot: string | null;
