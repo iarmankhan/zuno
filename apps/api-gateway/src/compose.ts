@@ -1,11 +1,10 @@
+import { createAgentLoop, type AgentLoop } from '@zuno/agent-loop';
 import {
-  createAgentLoop,
   createAnthropicModel,
   createAnthropicVertexModel,
   createGeminiVertexModel,
   createOpenAIModel,
-  type AgentLoop,
-} from '@zuno/agent-loop';
+} from './model-factories.js';
 import { createBetterAuthInstance, type BetterAuthInstance } from '@zuno/auth';
 import { createBuiltinMemory } from '@zuno/memory';
 import { createDockerSandbox } from '@zuno/sandbox-local-docker';

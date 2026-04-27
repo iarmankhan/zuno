@@ -19,6 +19,9 @@
     "start": "node dist/server.js"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^1.0.0",
+    "@ai-sdk/google-vertex": "^2.0.0",
+    "@ai-sdk/openai": "^1.0.0",
     "@hono/node-server": "^1.13.0",
     "@zuno/agent-loop": "workspace:*",
     "@zuno/auth": "workspace:*",

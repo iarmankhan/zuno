@@ -15,9 +15,6 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^1.0.0",
-    "@ai-sdk/google-vertex": "^2.0.0",
-    "@ai-sdk/openai": "^1.0.0",
     "@ai-sdk/provider": "^1.1.0",
     "@zuno/memory": "workspace:*",
     "@zuno/sandbox": "workspace:*",

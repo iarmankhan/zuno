@@ -13,15 +13,7 @@ export { retryWithBackoff, type RetryOptions } from './retry.js';
 export { Budget, type BudgetState } from './budget.js';
 export {
   callModel,
-  createAnthropicModel,
-  createAnthropicVertexModel,
-  createGeminiVertexModel,
-  createOpenAIModel,
   generateOnce,
-  type AnthropicModelConfig,
-  type AnthropicVertexModelConfig,
-  type GeminiVertexModelConfig,
-  type OpenAIModelConfig,
   type CallModelOpts,
   type GenerateOnceOpts,
   type GenerateOnceResult,

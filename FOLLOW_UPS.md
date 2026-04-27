@@ -2,13 +2,9 @@
 
 Deferred work surfaced during M1 implementation. Each entry has a clear trigger condition; nothing here is a "v1.5 maybe" — items either earn a milestone slot when their trigger fires or get cut.
 
-## Move provider-specific model factories out of `@zuno/agent-loop` (thin-harness audit, M2)
+## ~~Move provider-specific model factories out of `@zuno/agent-loop`~~ (DONE)
 
-`@zuno/agent-loop/package.json` currently declares dependencies on `@ai-sdk/anthropic`, `@ai-sdk/google-vertex`, and `@ai-sdk/openai`. `src/model.ts` exposes `createAnthropicModel`, `createAnthropicVertexModel`, `createGeminiVertexModel`, and `createOpenAIModel`. The harness package shouldn't ship integrations with specific providers — the agent loop only consumes `LanguageModelV1` (provider-agnostic). Adding a fifth provider currently requires a change to `@zuno/agent-loop`; that's the same integration-creep failure mode the GitHub-App walk-back already corrected. A self-hoster using only Anthropic still pulls Vertex + OpenAI SDK code transitively today.
-
-**Trigger:** Take after #47 lands and before any further provider work or `@zuno/sandbox-daytona` ships.
-
-**Action:** Move the four `create*Model` factories from `packages/agent-loop/src/model.ts` to `apps/api-gateway/src/model-factories.ts` (the composition root). Drop `@ai-sdk/anthropic`, `@ai-sdk/google-vertex`, `@ai-sdk/openai` from `@zuno/agent-loop/package.json` — keep only `@ai-sdk/provider` (types) and `ai` (streamText, etc.). Move them to direct deps of `apps/api-gateway`. Update `compose.ts` to import factories locally. Drop the four `create*Model` exports from `@zuno/agent-loop/src/index.ts`; keep `callModel`, `retryWithBackoff`, `classifyStreamError`, and types. Tests in `model.test.ts` move to `apps/api-gateway/`. Net diff: relocation only, ~zero LOC change. If/when a second app legitimately needs the factories (e.g., a future worker outside the gateway), extract them to a shared `@zuno/model-factories` package — but until that second consumer exists, the composition root is the right home.
+Resolved post-#47 in M2. The four `create*Model` factories now live at the composition root in `apps/api-gateway/src/model-factories.ts`; `@zuno/agent-loop` no longer depends on `@ai-sdk/anthropic`, `@ai-sdk/google-vertex`, or `@ai-sdk/openai`. Provider-factory shape tests moved with them. If a second app ever needs the factories, lift them to a shared `@zuno/model-factories` package — until then the composition root is the right home.
 
 ## Re-evaluate observability plugin shape if a non-Langfuse customer surfaces
 
