@@ -210,8 +210,11 @@ async function threadPostToSlack(thread: ThreadLike, post: ThreadPost): Promise<
       // working. No "stop typing" call — let it lapse on idle.
       await thread.startTyping('zuno is working…');
       return;
-    case 'run_terminal':
-      await thread.post(`${post.status === 'completed' ? '✅' : '❌'} ${post.detail}`);
+    case 'run_completed':
+      await thread.post(`✅ ${post.detail}`);
+      return;
+    case 'run_failed':
+      await thread.post(`❌ ${post.userMessage}`);
       return;
   }
 }

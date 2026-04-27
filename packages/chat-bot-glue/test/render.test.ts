@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { messageId, sessionId, userId } from '@zuno/shared';
-import { renderEvent, type ThreadPost } from '../src/index.js';
-import type { AgentEvent } from '@zuno/shared';
+import { renderEvent, RUN_FAILED_USER_MESSAGE, type ThreadPost } from '../src/index.js';
+import type { AgentEvent, FailureReason } from '@zuno/shared';
 
 describe('renderEvent — agent event → thread post mapping', () => {
   it('agent.message.completed → text post with contentSummary', () => {
@@ -45,26 +45,47 @@ describe('renderEvent — agent event → thread post mapping', () => {
     });
   });
 
-  it('agent.run.completed → run_terminal{completed}', () => {
+  it('agent.run.completed → run_completed', () => {
     const ev: AgentEvent = {
       kind: 'agent.run.completed',
       payload: { finalMessageId: messageId('00000000-0000-7000-8000-0000000000aa'), artifacts: [] },
     };
-    expect(renderEvent(ev)?.kind).toBe('run_terminal');
+    expect(renderEvent(ev)?.kind).toBe('run_completed');
   });
 
-  it('agent.run.failed → run_terminal{failed} with reason in detail', () => {
-    const ev: AgentEvent = {
-      kind: 'agent.run.failed',
-      payload: { reason: 'rate_limited', retryEligible: true },
-    };
-    const out = renderEvent(ev);
-    expect(out?.kind).toBe('run_terminal');
-    if (out?.kind === 'run_terminal') {
-      expect(out.status).toBe('failed');
-      expect(out.detail).toContain('rate_limited');
-    }
-  });
+  // One spec per FailureReason. The Record<FailureReason, string> over
+  // RUN_FAILED_USER_MESSAGE means TS catches missing keys at compile
+  // time; this loop catches behavioral regressions at runtime if the
+  // mapping ever drifts from the table.
+  const FAILURE_REASONS: readonly FailureReason[] = [
+    'budget_exhausted',
+    'rate_limited',
+    'billing_exhausted',
+    'model_failed',
+    'sandbox_unrecoverable',
+    'auth_revoked',
+    'auth_rotation_pending',
+    'context_overflow_unrecoverable',
+    'cancelled_by_user',
+    'cancelled_by_admin',
+    'unknown',
+  ];
+
+  for (const reason of FAILURE_REASONS) {
+    it(`agent.run.failed{${reason}} → run_failed with the table's userMessage`, () => {
+      const ev: AgentEvent = {
+        kind: 'agent.run.failed',
+        payload: { reason, retryEligible: false },
+      };
+      const out = renderEvent(ev);
+      expect(out?.kind).toBe('run_failed');
+      if (out?.kind === 'run_failed') {
+        expect(out.reason).toBe(reason);
+        expect(out.userMessage).toBe(RUN_FAILED_USER_MESSAGE[reason]);
+        expect(out.userMessage.length).toBeGreaterThan(0);
+      }
+    });
+  }
 
   it('agent.turn.started → typing (re-asserts the indicator each turn)', () => {
     const ev: AgentEvent = { kind: 'agent.turn.started', payload: { turnIndex: 3 } };

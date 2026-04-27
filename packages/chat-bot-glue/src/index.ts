@@ -10,8 +10,35 @@
 // SSE, not chat), and inlining inside `apps/chat-bot` would prevent reuse
 // from a future Teams adapter.
 
-import type { AgentEvent, EventSequence, SessionId } from '@zuno/shared';
+import type {
+  AgentEvent,
+  EventSequence,
+  FailureReason,
+  SessionId,
+} from '@zuno/shared';
 import type { Storage, EventRow } from '@zuno/storage/interface';
+
+/**
+ * Mapping from agent FailureReason → user-facing thread message.
+ * Data-driven on purpose: any new FailureReason added to @zuno/shared
+ * shows up here as a TS exhaustiveness error; you can't ship a new
+ * failure mode without telling chat users what to do about it.
+ */
+export const RUN_FAILED_USER_MESSAGE: Readonly<Record<FailureReason, string>> = {
+  budget_exhausted:
+    "Hit the iteration budget. Reply 'continue' with a new task to retry.",
+  rate_limited: 'Model rate-limited. Retrying may work in a few minutes.',
+  billing_exhausted: 'Model provider out of credits. Org admin: check billing.',
+  auth_revoked: 'Auth issue with the model provider. Org admin: rotate the key.',
+  auth_rotation_pending: 'Auth rotating; retry in a moment.',
+  context_overflow_unrecoverable:
+    'Conversation too long even after compaction. Start a new thread.',
+  sandbox_unrecoverable: "Sandbox crashed and couldn't recover. Check Daytona logs.",
+  cancelled_by_user: 'Cancelled by user.',
+  cancelled_by_admin: 'Cancelled by org admin.',
+  model_failed: 'Model call failed. Detail in the gateway logs.',
+  unknown: 'Run failed for an unrecognized reason. Detail in the gateway logs.',
+};
 
 /**
  * What the caller-provided `post` function must accept. The glue package
@@ -38,7 +65,19 @@ export type ThreadPost =
    * platforms can ignore. Re-emitted on every turn.
    */
   | { readonly kind: 'typing' }
-  | { readonly kind: 'run_terminal'; readonly status: 'completed' | 'failed'; readonly detail: string };
+  | { readonly kind: 'run_completed'; readonly detail: string }
+  | {
+      /**
+       * Per-reason failure post. The userMessage is pre-resolved from
+       * `RUN_FAILED_USER_MESSAGE[reason]` so callers can render it
+       * verbatim; `reason` ships alongside for callers that want to
+       * branch on it (e.g. attaching a "retry now" button only for
+       * rate_limited / auth_rotation_pending).
+       */
+      readonly kind: 'run_failed';
+      readonly reason: FailureReason;
+      readonly userMessage: string;
+    };
 
 export interface BridgeArgs {
   readonly storage: Storage;
@@ -125,12 +164,12 @@ export function renderEvent(event: AgentEvent): ThreadPost | null {
         checkboxesTotal: event.payload.checkboxesTotal,
       };
     case 'agent.run.completed':
-      return { kind: 'run_terminal', status: 'completed', detail: 'run completed' };
+      return { kind: 'run_completed', detail: 'run completed' };
     case 'agent.run.failed':
       return {
-        kind: 'run_terminal',
-        status: 'failed',
-        detail: `run failed: ${event.payload.reason}`,
+        kind: 'run_failed',
+        reason: event.payload.reason,
+        userMessage: RUN_FAILED_USER_MESSAGE[event.payload.reason],
       };
     // The remainder are intentional no-ops at the chat surface — they're
     // observability detail (tokens streaming, cost updates, sub-agent
