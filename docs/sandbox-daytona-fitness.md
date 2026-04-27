@@ -9,11 +9,14 @@ This is the kickoff package for the combined M2 ticket [#25-26](../issues/25-26-
 Before kicking off the implementation:
 
 - [ ] **Daytona account** — signed up at https://www.daytona.io. Free tier or whichever paid plan exposes the API.
-- [ ] **API key + base URL** in the local `.env`:
+- [ ] **API key + base URL** in the workspace-root `.env`:
   ```
-  DAYTONA_API_KEY=...
-  DAYTONA_BASE_URL=...
+  DAYTONA_API_KEY=dtn_...
+  DAYTONA_API_URL=https://app.daytona.io/api
   ```
+  The Daytona vitest config reads from this file directly — no need to
+  `export` shell-side. `pnpm test` (default) skips vendor-gated suites;
+  `pnpm test:vendors` sets `RUN_REAL_VENDOR=1` and bills Daytona.
 - [ ] **Spend authorization** for the eval. Estimate: ~$20–50 covering cold provisioning of a 100 MB base, warm working-copy CPU time across 1–2 dev-days, network egress for clone + outbound HTTP probes.
 
 Once those are in hand, the work is unblocked.

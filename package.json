@@ -13,6 +13,7 @@
     "typecheck": "turbo run typecheck",
     "lint": "eslint .",
     "test": "turbo run test",
+    "test:vendors": "RUN_REAL_VENDOR=1 turbo run test --force",
     "loc-budget": "tsx tools/loc-budget.ts",
     "gen:auth-schema": "tsx tools/generate-better-auth-schema.ts",
     "ci": "pnpm typecheck && pnpm lint && pnpm loc-budget && pnpm test"

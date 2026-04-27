@@ -21,7 +21,8 @@
         "tsconfig.json",
         "package.json"
       ],
-      "outputs": ["coverage/**"]
+      "outputs": ["coverage/**"],
+      "env": ["RUN_REAL_VENDOR", "DAYTONA_API_KEY", "DAYTONA_API_URL"]
     }
   }
 }
