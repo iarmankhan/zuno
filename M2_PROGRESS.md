@@ -225,6 +225,21 @@ Append-only log of M2 ticket completion as Claude Code executes `M2_BREAKDOWN.md
 
 ---
 
+## #32 — Slack via Vercel Chat SDK (first slice)
+
+- **SHAs:** `6a130f4` (chore `567a5ed` for pre-flight memory test tightening)
+- **Status:** done for criteria 1–6 (deployable scaffold + storage table + glue package + JSX-card placeholder + handlers wired). Criterion 7 (smoke test against a real Slack workspace) deferred — needs Slack App credentials in `.env`. Wiring is complete and the round-trip will fire as soon as creds land.
+- **Summary:** Three artifacts plus the storage foundation, end-to-end. (1) Migration 0008 + `chat_thread_session_map` storage methods (`mapThread`, `getSessionForThread`) with a 5-spec conformance suite — covers idempotent re-mapping, cross-platform tuple isolation, FK enforcement. (2) New package `@zuno/chat-bot-glue` exporting `bridgeAgentEventsToThread` (consumes `Storage.subscribeEvents` + renders each event via a caller-provided `post` fn) plus pure `renderEvent` (AgentEvent → text / tool_completed / plan_card / run_terminal). 6-spec unit suite. (3) New deployable `apps/chat-bot` with Hono `/slack/events` webhook, Chat SDK + `@chat-adapter/slack` v4.26, an in-memory `StateAdapter` (single-replica M2 PoC), env loader, GatewayClient (service-account api-key path into the gateway), `onNewMention → POST /agent/runs → mapThread → spawn bridge`, `onSubscribedMessage → getSessionForThread → POST /agent/runs/:id/messages`. `dedupeTtlMs` raised to 6h per the M2 brief.
+- **Flags for review:**
+  - **Acceptance criterion 7 (real-Slack smoke test) deferred.** Pattern mirrors the Daytona vendor gate (`RUN_REAL_VENDOR=1` + `DAYTONA_API_KEY`). When Slack App credentials land in `.env`, a `RUN_REAL_SLACK=1`-gated smoke test exercises the @-mention → run.completed → thread-reply round trip.
+  - **In-memory StateAdapter is single-replica.** Holds subscriptions / locks / queues / cache in-process. Multi-replica deployments need a Postgres-backed `StateAdapter` (the SDK's interface is small, ~17 methods; swap is mechanical).
+  - **JSX cards are placeholder text.** `agent.plan.updated` currently posts a plain-text status (`📋 plan.md — 2/5 done`). Real Block Kit cards via `cardToBlockKit` from `@chat-adapter/slack` layer on top once the hello-world round-trip is verified end-to-end. The glue package's `ThreadPost.kind = 'plan_card'` already carries the structured fields a renderer needs.
+  - **Slack workspace ↔ org mapping not yet wired.** The bot calls the gateway with its own service-account token (issued via Better Auth's apiKey plugin). Per-user mapping (Slack user → org member) lands when the workspace ↔ org wiring is finalized; the glue package doesn't care about identity, only thread routing.
+  - **chat-bot tsconfig sets `exactOptionalPropertyTypes: false`** — the Chat SDK's optional properties + `string | undefined` getters are incompatible with the project default. Scoped to chat-bot only.
+  - **eslint override on `state-adapter.ts`** turns off `consistent-type-assertions` + `no-unnecessary-type-parameters` for the third-party-interface impedance match. The `StateAdapter.get<T>/set<T>/getList<T>` generics force unavoidable casts in any Map-backed impl. Scoped to that one file.
+
+---
+
 ## #37 — compaction full (platform pieces; UI deferred to #34)
 
 - **SHAs:** `a46d488`
