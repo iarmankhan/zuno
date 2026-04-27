@@ -60,13 +60,55 @@ const chat = new Chat({
 
 // Inbound: first @-mention in a channel = new run.
 chat.onNewMention(async (thread, message) => {
+  if (message.author.isMe) return; // never act on the bot's own messages
+  await startFreshRun(thread, message.text);
+});
+
+// Inbound: reply in an already-mapped thread.
+//
+// Three paths:
+//   - Bot's own message → ignore (we'd loop on our own posts otherwise).
+//   - Mapped thread → POST /agent/runs/:id/messages (continue the run).
+//   - Unmapped thread (race / map cleared / DM-without-prior-mention) →
+//     fall through to the new-run flow. Better than a confusing
+//     "couldn't find a session" reply when the user clearly wants the
+//     bot to do something.
+chat.onSubscribedMessage(async (thread, message) => {
+  if (message.author.isMe) return;
   const promptText = message.text.trim();
+  if (promptText.length === 0) return;
+
+  const lookup = await storage.getSessionForThread('slack', thread.id);
+  if (lookup.isOk()) {
+    try {
+      await gateway.appendMessage({ sessionId: String(lookup.value), content: promptText });
+    } catch (e) {
+      await thread.post(`Failed to deliver follow-up: ${stringifyError(e)}`);
+    }
+    return;
+  }
+  // Map missing — start a fresh run, reuse the thread.
+  await startFreshRun(thread, promptText);
+});
+
+interface StartFreshRunThread extends ThreadLike {
+  readonly id: string;
+  subscribe(): Promise<void>;
+}
+
+async function startFreshRun(thread: StartFreshRunThread, rawText: string): Promise<void> {
+  const promptText = rawText.trim();
   if (promptText.length === 0) {
     await thread.post('Got an empty mention. Send a task prompt as the message body.');
     return;
   }
-
-  const created = await gateway.createRun({ prompt: promptText });
+  let created;
+  try {
+    created = await gateway.createRun({ prompt: promptText });
+  } catch (e) {
+    await thread.post(`Failed to start run: ${stringifyError(e)}`);
+    return;
+  }
   const map = await storage.mapThread({
     platform: 'slack',
     threadId: thread.id,
@@ -76,21 +118,22 @@ chat.onNewMention(async (thread, message) => {
     await thread.post(`Failed to map thread → session: ${JSON.stringify(map.error)}`);
     return;
   }
-
   await thread.subscribe();
   await thread.post(`▶ Started run \`${created.sessionId}\`. Live updates here.`);
-  startBridge(thread.id, brandSessionId(created.sessionId), (post) => threadPostToSlack(thread, post));
-});
+  startBridge(thread.id, brandSessionId(created.sessionId), (post) =>
+    threadPostToSlack(thread, post),
+  );
+}
 
-// Inbound: reply in an already-mapped thread = follow-up message.
-chat.onSubscribedMessage(async (thread, message) => {
-  const lookup = await storage.getSessionForThread('slack', thread.id);
-  if (!lookup.isOk()) {
-    await thread.post(`Couldn't find a session for this thread (${lookup.error.kind}).`);
-    return;
+function stringifyError(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  if (typeof e === 'string') return e;
+  try {
+    return JSON.stringify(e);
+  } catch {
+    return String(e);
   }
-  await gateway.postMessage({ sessionId: String(lookup.value), content: message.text });
-});
+}
 
 // One bridge per (sessionId × thread). The bridge subscribes to
 // Storage.subscribeEvents and posts each rendered ThreadPost via the

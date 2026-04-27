@@ -54,7 +54,13 @@ export class GatewayClient {
     return { sessionId, runUrl, eventsUrl };
   }
 
-  async postMessage(args: { readonly sessionId: string; readonly content: string }): Promise<void> {
+  /**
+   * Append a follow-up user message to an existing run. Wraps
+   * `POST /agent/runs/:id/messages`. Named `appendMessage` (not
+   * `postMessage`) so the chat-bot's call-site reads as
+   * "append to a run", matching the storage method.
+   */
+  async appendMessage(args: { readonly sessionId: string; readonly content: string }): Promise<void> {
     const res = await this.fetchImpl(`${this.baseUrl}/agent/runs/${args.sessionId}/messages`, {
       method: 'POST',
       headers: {
@@ -64,7 +70,7 @@ export class GatewayClient {
       body: JSON.stringify({ content: args.content }),
     });
     if (!res.ok) {
-      throw new Error(`gateway postMessage ${String(res.status)}: ${await res.text()}`);
+      throw new Error(`gateway appendMessage ${String(res.status)}: ${await res.text()}`);
     }
   }
 }
