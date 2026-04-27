@@ -66,13 +66,39 @@ describe('renderEvent — agent event → thread post mapping', () => {
     }
   });
 
+  it('agent.turn.started → typing (re-asserts the indicator each turn)', () => {
+    const ev: AgentEvent = { kind: 'agent.turn.started', payload: { turnIndex: 3 } };
+    expect(renderEvent(ev)).toEqual<ThreadPost>({ kind: 'typing' });
+  });
+
+  it('agent.tool.called for bash → tool_called text post; other tools stay silent', () => {
+    const bash: AgentEvent = {
+      kind: 'agent.tool.called',
+      payload: { toolCallId: 'c1', tool: 'bash', argsSummary: '{"command":"npm test"}' },
+    };
+    const out = renderEvent(bash);
+    expect(out?.kind).toBe('tool_called');
+    if (out?.kind === 'tool_called') {
+      expect(out.tool).toBe('bash');
+      expect(out.argsSummary).toBe('{"command":"npm test"}');
+    }
+
+    // Non-bash tools should NOT render — read/write/edit/glob/fetch are
+    // too chatty for a chat thread.
+    for (const tool of ['read', 'write', 'edit', 'glob', 'fetch'] as const) {
+      const ev: AgentEvent = {
+        kind: 'agent.tool.called',
+        payload: { toolCallId: 'c1', tool, argsSummary: '{}' },
+      };
+      expect(renderEvent(ev), `tool=${tool} should be silent`).toBeNull();
+    }
+  });
+
   it('observability-only events return null (no thread spam)', () => {
     void userId;
     void sessionId;
     const skipKinds: AgentEvent[] = [
-      { kind: 'agent.turn.started', payload: { turnIndex: 0 } },
       { kind: 'agent.message.token', payload: { turnIndex: 0, delta: 'hi' } },
-      { kind: 'agent.tool.called', payload: { toolCallId: 'c', tool: 'bash', argsSummary: '{}' } },
       {
         kind: 'agent.run.cost_update',
         payload: { totalUsd: 0, tokensIn: 1, tokensOut: 1, sandboxSeconds: 0 },

@@ -151,6 +151,13 @@ function startBridge(
   if (liveBridges.has(key)) return;
   liveBridges.add(key);
   void (async () => {
+    // Fire the typing dot before the first event lands — keeps the
+    // user from seeing dead air while the agent boots its first turn.
+    try {
+      await post({ kind: 'typing' });
+    } catch {
+      /* indicator failure is harmless; bridging continues */
+    }
     try {
       await bridgeAgentEventsToThread({
         storage,
@@ -172,12 +179,19 @@ function startBridge(
 
 interface ThreadLike {
   post(message: string): Promise<unknown>;
+  startTyping(status?: string): Promise<void>;
 }
 
 async function threadPostToSlack(thread: ThreadLike, post: ThreadPost): Promise<void> {
   switch (post.kind) {
     case 'text':
       await thread.post(post.text);
+      return;
+    case 'tool_called':
+      // Per the M2 thread-progress design, only `bash` calls render —
+      // other tools (read/write/edit/glob/fetch) are too chatty. The
+      // glue package gates this; just render whatever lands here.
+      await thread.post(`> ${post.argsSummary}`);
       return;
     case 'tool_completed':
       await thread.post(`🛠 ${post.tool}: ${post.status === 'ok' ? '✓' : '✗'} ${post.summary}`);
@@ -189,6 +203,12 @@ async function threadPostToSlack(thread: ThreadLike, post: ThreadPost): Promise<
       await thread.post(
         `📋 ${post.planPath} — ${String(post.checkboxesDone)}/${String(post.checkboxesTotal)} done`,
       );
+      return;
+    case 'typing':
+      // Slack auto-clears after ~10s; the bridge re-asserts on every
+      // agent.turn.started so the dot stays visible while the bot is
+      // working. No "stop typing" call — let it lapse on idle.
+      await thread.startTyping('zuno is working…');
       return;
     case 'run_terminal':
       await thread.post(`${post.status === 'completed' ? '✅' : '❌'} ${post.detail}`);

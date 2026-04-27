@@ -26,7 +26,18 @@ export type ThreadPost =
       readonly checkboxesDone: number;
       readonly checkboxesTotal: number;
     }
+  | {
+      readonly kind: 'tool_called';
+      readonly tool: string;
+      readonly argsSummary: string;
+    }
   | { readonly kind: 'tool_completed'; readonly tool: string; readonly status: 'ok' | 'error'; readonly summary: string }
+  /**
+   * "Bot is doing something" indicator. Rendered as a typing dot on
+   * platforms that support it (Slack auto-clears after ~10s); other
+   * platforms can ignore. Re-emitted on every turn.
+   */
+  | { readonly kind: 'typing' }
   | { readonly kind: 'run_terminal'; readonly status: 'completed' | 'failed'; readonly detail: string };
 
 export interface BridgeArgs {
@@ -81,6 +92,24 @@ export function renderEvent(event: AgentEvent): ThreadPost | null {
   switch (event.kind) {
     case 'agent.message.completed':
       return { kind: 'text', text: event.payload.contentSummary };
+    case 'agent.turn.started':
+      // Re-assert "bot is working" on every turn. Slack's typing
+      // indicator self-clears after ~10s, so the bridge keeps it warm
+      // by emitting one of these every turn.
+      return { kind: 'typing' };
+    case 'agent.tool.called':
+      // Most tool calls are too chatty for the thread (read/write/edit/
+      // glob/fetch fire constantly). Bash specifically is the only
+      // user-visible tool worth surfacing — users want to see what
+      // command's about to run.
+      if (event.payload.tool === 'bash') {
+        return {
+          kind: 'tool_called',
+          tool: 'bash',
+          argsSummary: event.payload.argsSummary,
+        };
+      }
+      return null;
     case 'agent.tool.completed':
       return {
         kind: 'tool_completed',
@@ -108,9 +137,7 @@ export function renderEvent(event: AgentEvent): ThreadPost | null {
     // dispatch, run.warning, run.split, run.created). The dashboard
     // surfaces them; the chat thread doesn't.
     case 'agent.run.created':
-    case 'agent.turn.started':
     case 'agent.message.token':
-    case 'agent.tool.called':
     case 'agent.subagent.dispatched':
     case 'agent.subagent.completed':
     case 'agent.run.waiting_on_children':
