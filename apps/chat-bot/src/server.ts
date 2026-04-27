@@ -125,6 +125,23 @@ async function startFreshRun(thread: StartFreshRunThread, rawText: string): Prom
   );
 }
 
+// Bar-chart formatter for plan progress. `checkboxesTotal === 0` ships
+// a no-bar message — the agent occasionally emits a plan with a single
+// stub checkbox and divides-by-zero would render as "NaN/NaN". Output
+// shape: `📋 docs/plan.md — 3/8 done █████░░░░░░░░░░`.
+function formatPlanProgress(post: {
+  readonly planPath: string;
+  readonly checkboxesDone: number;
+  readonly checkboxesTotal: number;
+}): string {
+  const total = Math.max(0, post.checkboxesTotal);
+  const done = Math.max(0, Math.min(post.checkboxesDone, total));
+  const width = 15;
+  const filled = total === 0 ? 0 : Math.round((done / total) * width);
+  const bar = total === 0 ? '' : ` ${'█'.repeat(filled)}${'░'.repeat(width - filled)}`;
+  return `📋 ${post.planPath} — ${String(done)}/${String(total)} done${bar}`;
+}
+
 function stringifyError(e: unknown): string {
   if (e instanceof Error) return e.message;
   if (typeof e === 'string') return e;
@@ -197,12 +214,13 @@ async function threadPostToSlack(thread: ThreadLike, post: ThreadPost): Promise<
       await thread.post(`🛠 ${post.tool}: ${post.status === 'ok' ? '✓' : '✗'} ${post.summary}`);
       return;
     case 'plan_card':
-      // Cards land via the Card primitive; for the M2 first slice we
-      // post a plain-text status. JSX cards are layered on top once the
-      // hello-world round-trip is verified end-to-end.
-      await thread.post(
-        `📋 ${post.planPath} — ${String(post.checkboxesDone)}/${String(post.checkboxesTotal)} done`,
-      );
+      // Text bar-chart fallback — picked over JSX cards for this slice
+      // per the M2 dogfooding plan. Real Block Kit cards (`<Card>` +
+      // `<Fields>` + `<CardLink>` from the Chat SDK's JSX runtime) are
+      // a follow-up: they need `jsxImportSource: "chat"` in tsconfig,
+      // which is a build-config delta we want to land in isolation
+      // rather than mixed with the dogfooding scaffold.
+      await thread.post(formatPlanProgress(post));
       return;
     case 'typing':
       // Slack auto-clears after ~10s; the bridge re-asserts on every

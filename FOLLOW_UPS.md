@@ -2,6 +2,14 @@
 
 Deferred work surfaced during M1 implementation. Each entry has a clear trigger condition; nothing here is a "v1.5 maybe" — items either earn a milestone slot when their trigger fires or get cut.
 
+## JSX Block Kit cards for the Slack chat-bot's plan-card render
+
+The chat-bot's `agent.plan.updated` handler currently posts a text bar-chart (`📋 docs/plan.md — 3/8 done █████░░░░░░░░░░`). The M2 brief specifies a Chat SDK `<Card>` with `<Fields>` + `<CardLink>` rendered as Slack Block Kit. Picked text fallback to keep the dogfooding-slack delta small and avoid a `jsxImportSource: "chat"` build-config delta touching multiple packages.
+
+**Trigger:** Slack dogfooding shows the bar-chart is too low-density (e.g. plans with >20 checkboxes get noisy in-thread).
+
+**Action:** Add `jsxImportSource: "chat"` to `apps/chat-bot/tsconfig.json`. Replace the `formatPlanProgress` text formatter in `apps/chat-bot/src/server.ts` with a JSX `<Card>` element. Verify the same upserted-card behavior the M2 brief calls for (one card per session, edited in place rather than re-posted on each plan update). The glue's `ThreadPost.plan_card` shape already carries the structured fields a renderer needs.
+
 ## ~~Move provider-specific model factories out of `@zuno/agent-loop`~~ (DONE)
 
 Resolved post-#47 in M2. The four `create*Model` factories now live at the composition root in `apps/api-gateway/src/model-factories.ts`; `@zuno/agent-loop` no longer depends on `@ai-sdk/anthropic`, `@ai-sdk/google-vertex`, or `@ai-sdk/openai`. Provider-factory shape tests moved with them. If a second app ever needs the factories, lift them to a shared `@zuno/model-factories` package — until then the composition root is the right home.
