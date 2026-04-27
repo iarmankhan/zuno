@@ -225,6 +225,7 @@ function makeInMemoryStorage(): InMemoryStorage {
     getOrgSecrets: notImpl('getOrgSecrets'),
     listOrgSecretNames: notImpl('listOrgSecretNames'),
     removeOrgSecret: notImpl('removeOrgSecret'),
+    incrementMemoryHits: notImpl('incrementMemoryHits'),
     transaction: notImpl('transaction'),
     close: () => Promise.resolve(),
   };

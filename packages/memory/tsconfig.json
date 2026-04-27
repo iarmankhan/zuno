@@ -1,7 +1,7 @@
 {
   "extends": "@zuno/tsconfig/base.json",
   "compilerOptions": {
-    "rootDir": "src"
+    "rootDir": "."
   },
-  "include": ["src/**/*"]
+  "include": ["src/**/*", "test/**/*"]
 }

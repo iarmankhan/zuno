@@ -127,6 +127,7 @@ export interface MemoryEntry {
   readonly content: string;
   readonly charCount: number;
   readonly source: 'admin' | 'promoted_draft' | 'user';
+  readonly hitCount: number;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }
@@ -295,6 +296,16 @@ export interface Storage {
   getOrgSecrets(orgId: OrgId): Promise<Result<Readonly<Record<string, string>>, StorageError>>;
   listOrgSecretNames(orgId: OrgId): Promise<Result<readonly string[], StorageError>>;
   removeOrgSecret(orgId: OrgId, name: string): Promise<Result<void, StorageError>>;
+
+  /**
+   * Increment `hit_count` by 1 for each memory entry id present. Ids that
+   * don't match any row are silently skipped (memory eviction is the
+   * primary writer that races with hit-tracking; a missed bump on a
+   * just-evicted entry is fine). The implementation must split between
+   * `user_memory_entries` and `org_memory_entries` since ids are unique
+   * across both tables.
+   */
+  incrementMemoryHits(ids: readonly MemoryEntryId[]): Promise<Result<void, StorageError>>;
 
   transaction<T>(fn: (tx: Storage) => Promise<Result<T, StorageError>>): Promise<Result<T, StorageError>>;
 

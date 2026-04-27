@@ -165,6 +165,19 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
       if (alwaysLoadedBlock.length > 0) {
         baseSystemMessages.push({ role: 'system', content: alwaysLoadedBlock });
       }
+      // Memory layer 1 (#29): the provider returns its frozen-snapshot
+      // <memory-context> block keyed by sessionId. First call per session
+      // hits storage; subsequent calls return cached so the prefix cache
+      // stays warm. Empty string when there are no entries.
+      const memoryScope = {
+        orgId: session.orgId,
+        userId: session.actor.kind === 'user' ? session.actor.userId : null,
+        sessionId: input.sessionId,
+      };
+      const memoryR = await deps.memory.buildSystemPromptBlock(memoryScope);
+      if (memoryR.isOk() && memoryR.value.length > 0) {
+        baseSystemMessages.push({ role: 'system', content: memoryR.value });
+      }
       const systemMessages = isGraceTurn
         ? [
             ...baseSystemMessages,
@@ -177,7 +190,9 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
           ]
         : [...baseSystemMessages, ...messages];
 
-      const tools = createBuiltinTools(deps.sandbox, deps.skills, deps.storage);
+      const builtinTools = createBuiltinTools(deps.sandbox, deps.skills, deps.storage);
+      const memoryTools = deps.memory.toolDefinitions();
+      const tools = [...builtinTools, ...memoryTools];
       const toolRegistry = buildAiSdkToolRegistry(tools);
       const toolCtx = buildToolContext(session, ac.signal);
 

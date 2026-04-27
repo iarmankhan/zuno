@@ -77,6 +77,7 @@ const UserMemoryRowSchema = z.object({
   user_id: z.string().uuid(),
   content: z.string(),
   char_count: z.number().int(),
+  hit_count: z.number().int().default(0),
   created_at: z.date(),
   updated_at: z.date(),
 });
@@ -90,6 +91,7 @@ export function rowToUserMemoryEntry(row: unknown): MemoryEntry {
     content: r.content,
     charCount: r.char_count,
     source: 'user',
+    hitCount: r.hit_count,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };
@@ -102,6 +104,7 @@ const OrgMemoryRowSchema = z.object({
   char_count: z.number().int(),
   source: z.enum(['admin', 'promoted_draft']),
   created_by_user_id: z.string().uuid().nullable(),
+  hit_count: z.number().int().default(0),
   created_at: z.date(),
   updated_at: z.date(),
 });
@@ -115,6 +118,7 @@ export function rowToOrgMemoryEntry(row: unknown): MemoryEntry {
     content: r.content,
     charCount: r.char_count,
     source: r.source,
+    hitCount: r.hit_count,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };

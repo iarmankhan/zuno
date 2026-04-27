@@ -244,12 +244,21 @@ importers:
         specifier: ^3.23.0
         version: 3.25.76
     devDependencies:
+      '@testcontainers/postgresql':
+        specifier: ^10.13.0
+        version: 10.28.0
       '@zuno/tsconfig':
         specifier: workspace:*
         version: link:../tooling/tsconfig
+      pg:
+        specifier: ^8.13.0
+        version: 8.20.0
       typescript:
         specifier: ^5.6.0
         version: 5.9.3
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.4(@types/node@22.19.17)(jiti@2.6.1)(tsx@4.21.0)(yaml@2.8.3)
 
   packages/observability:
     dependencies:

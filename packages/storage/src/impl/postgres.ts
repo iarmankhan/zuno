@@ -837,6 +837,33 @@ function makeStorage(executor: Executor, encryptionKey: Buffer | null): Storage 
       }
     },
 
+    async incrementMemoryHits(
+      ids: readonly MemoryEntryId[],
+    ): Promise<Result<void, StorageError>> {
+      if (ids.length === 0) return ok(undefined);
+      // Branded ids are strings at runtime; pg's array binding takes plain
+      // strings. Materialize via String() to widen without a cast.
+      const idStrings: string[] = ids.map((i) => String(i));
+      try {
+        // Fan out across both tables — ids are unique across user_memory and
+        // org_memory, so each id matches at most one row in one table; we
+        // rely on the database to silently no-op the misses.
+        await exec(
+          executor,
+          `UPDATE user_memory_entries SET hit_count = hit_count + 1 WHERE id = ANY($1::uuid[])`,
+          [idStrings],
+        );
+        await exec(
+          executor,
+          `UPDATE org_memory_entries SET hit_count = hit_count + 1 WHERE id = ANY($1::uuid[])`,
+          [idStrings],
+        );
+        return ok(undefined);
+      } catch (e) {
+        return err(unavailable(e));
+      }
+    },
+
     async appendMemoryDraft(
       input: AppendMemoryDraftInput,
     ): Promise<Result<MemoryDraft, StorageError>> {
