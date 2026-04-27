@@ -173,6 +173,10 @@ function makeInMemoryStorage(): InMemoryStorage {
     appendMemoryDraft: notImpl('appendMemoryDraft'),
     listMemoryDrafts: notImpl('listMemoryDrafts'),
     promoteMemoryDraft: notImpl('promoteMemoryDraft'),
+    setOrgSecret: notImpl('setOrgSecret'),
+    getOrgSecrets: notImpl('getOrgSecrets'),
+    listOrgSecretNames: notImpl('listOrgSecretNames'),
+    removeOrgSecret: notImpl('removeOrgSecret'),
     transaction: notImpl('transaction'),
     close: () => Promise.resolve(),
   };

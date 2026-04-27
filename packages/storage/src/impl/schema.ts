@@ -1,16 +1,24 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  customType,
   index,
   integer,
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+
+const bytea = customType<{ data: Buffer; default: false }>({
+  dataType() {
+    return 'bytea';
+  },
+});
 
 export const agentSessions = pgTable('agent_sessions', {
   id: uuid('id').primaryKey(),
@@ -162,6 +170,29 @@ export const orgMemoryDrafts = pgTable(
       .default(sql`now()`),
   },
   (t) => [index('idx_drafts_org_status').on(t.orgId, t.status)],
+);
+
+export const orgSecrets = pgTable(
+  'org_secrets',
+  {
+    orgId: uuid('org_id').notNull(),
+    name: text('name').notNull(),
+    valueEncrypted: bytea('value_encrypted').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .default(sql`now()`),
+    createdBy: uuid('created_by').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .default(sql`now()`),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.name] }),
+    index('idx_org_secrets_active')
+      .on(t.orgId)
+      .where(sql`${t.deletedAt} IS NULL`),
+  ],
 );
 
 export const events = pgTable(

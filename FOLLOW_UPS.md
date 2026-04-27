@@ -2,6 +2,22 @@
 
 Deferred work surfaced during M1 implementation. Each entry has a clear trigger condition; nothing here is a "v1.5 maybe" — items either earn a milestone slot when their trigger fires or get cut.
 
+## Move provider-specific model factories out of `@zuno/agent-loop` (thin-harness audit, M2)
+
+`@zuno/agent-loop/package.json` currently declares dependencies on `@ai-sdk/anthropic`, `@ai-sdk/google-vertex`, and `@ai-sdk/openai`. `src/model.ts` exposes `createAnthropicModel`, `createAnthropicVertexModel`, `createGeminiVertexModel`, and `createOpenAIModel`. The harness package shouldn't ship integrations with specific providers — the agent loop only consumes `LanguageModelV1` (provider-agnostic). Adding a fifth provider currently requires a change to `@zuno/agent-loop`; that's the same integration-creep failure mode the GitHub-App walk-back already corrected. A self-hoster using only Anthropic still pulls Vertex + OpenAI SDK code transitively today.
+
+**Trigger:** Take after #47 lands and before any further provider work or `@zuno/sandbox-daytona` ships.
+
+**Action:** Move the four `create*Model` factories from `packages/agent-loop/src/model.ts` to `apps/api-gateway/src/model-factories.ts` (the composition root). Drop `@ai-sdk/anthropic`, `@ai-sdk/google-vertex`, `@ai-sdk/openai` from `@zuno/agent-loop/package.json` — keep only `@ai-sdk/provider` (types) and `ai` (streamText, etc.). Move them to direct deps of `apps/api-gateway`. Update `compose.ts` to import factories locally. Drop the four `create*Model` exports from `@zuno/agent-loop/src/index.ts`; keep `callModel`, `retryWithBackoff`, `classifyStreamError`, and types. Tests in `model.test.ts` move to `apps/api-gateway/`. Net diff: relocation only, ~zero LOC change. If/when a second app legitimately needs the factories (e.g., a future worker outside the gateway), extract them to a shared `@zuno/model-factories` package — but until that second consumer exists, the composition root is the right home.
+
+## Re-evaluate observability plugin shape if a non-Langfuse customer surfaces
+
+`@zuno/observability` is Langfuse-specific by design (architecture grill explicitly chose concrete-module-with-no-op-fallback over plugin interface; ≥2 real impls weren't justified through M4). The same instinct that caught the GitHub-App integration flags this for periodic review: if a customer asks for OTel / Datadog / Honeycomb, this becomes the next thing to plugin-ify.
+
+**Trigger:** First customer (or strong internal signal) asking for non-Langfuse observability.
+
+**Action:** Introduce `Observability` plugin interface in `@zuno/observability/interface`; current Langfuse impl moves to `@zuno/observability-langfuse`; second impl proves the abstraction. Until then, no work needed — the no-op fallback already handles Langfuse-not-configured deployments cleanly.
+
 ## Threat-patterns dedup to @zuno/shared
 
 `packages/skills/src/threat-patterns.ts` mirrors `packages/memory/src/threat-patterns.ts`. Two-consumer duplication is acceptable for M1 (memory is a stub); will start drifting once @zuno/memory's real implementation lands and exercises threat scanning at write time.

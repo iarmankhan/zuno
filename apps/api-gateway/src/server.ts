@@ -9,6 +9,7 @@ const composed = compose(env);
 const app = buildRoutes({
   storage: composed.storage,
   sandbox: composed.sandbox,
+  sandboxEnvPolicy: composed.sandboxEnvPolicy,
   authCfg: composed.authConfig,
 });
 const worker = startWorker(composed.storage, composed.agentLoop);

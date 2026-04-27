@@ -93,6 +93,7 @@ describe('POST /agent/runs — workspace provisioning (#22)', () => {
     const app = buildRoutes({
       storage,
       sandbox,
+      sandboxEnvPolicy: { passthroughNames: [] },
       authCfg: { devBypass: true, internalToken: 'unused-in-test', betterAuth },
     });
 
@@ -122,6 +123,7 @@ describe('POST /agent/runs — workspace provisioning (#22)', () => {
     const app = buildRoutes({
       storage,
       sandbox,
+      sandboxEnvPolicy: { passthroughNames: [] },
       authCfg: { devBypass: true, internalToken: 'x', betterAuth },
     });
     const res = await app.fetch(
@@ -142,6 +144,7 @@ describe('POST /agent/runs — workspace provisioning (#22)', () => {
     const app = buildRoutes({
       storage,
       sandbox,
+      sandboxEnvPolicy: { passthroughNames: [] },
       authCfg: { devBypass: true, internalToken: 'x', betterAuth },
     });
     const res = await app.fetch(

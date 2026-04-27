@@ -1,5 +1,6 @@
 import type { Storage } from '../interface/index.js';
 import { runEventsConformance } from './events.js';
+import { runSecretsConformance } from './secrets.js';
 import { runSessionsMessagesConformance } from './sessions-messages.js';
 import { runTasksReaperConformance } from './tasks-reaper.js';
 import { runWorkspacesMemoryConformance } from './workspaces-memory.js';
@@ -18,10 +19,12 @@ export function runStorageConformance(factory: ConformanceFactory): void {
   runEventsConformance(factory);
   runTasksReaperConformance(factory);
   runWorkspacesMemoryConformance(factory);
+  runSecretsConformance(factory);
 }
 
 export {
   runEventsConformance,
+  runSecretsConformance,
   runSessionsMessagesConformance,
   runTasksReaperConformance,
   runWorkspacesMemoryConformance,

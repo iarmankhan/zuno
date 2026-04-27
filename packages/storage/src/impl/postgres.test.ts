@@ -5,6 +5,10 @@ import { runStorageConformance } from '../conformance/index.js';
 import { applyMigrations } from './migrate.js';
 import { createPostgresStorage } from './postgres.js';
 
+// Conformance-only test key. NOT a real secret; the value is meaningless
+// outside the test process. 32 bytes of `aa` as hex.
+const TEST_ENCRYPTION_KEY = 'aa'.repeat(32);
+
 describe('Postgres Storage', () => {
   let container: StartedPostgreSqlContainer | undefined;
   let connectionString = '';
@@ -20,7 +24,10 @@ describe('Postgres Storage', () => {
     try {
       await seedPool.query(
         `INSERT INTO "organization" ("id", "name", "slug", "createdAt")
-         VALUES ('00000000-0000-7000-8000-000000000001', 'Test Org A', 'test-org-a', now())
+         VALUES
+           ('00000000-0000-7000-8000-000000000001', 'Test Org A', 'test-org-a', now()),
+           ('00000000-0000-7000-8000-000000000a01', 'Secrets Org A', 'secrets-org-a', now()),
+           ('00000000-0000-7000-8000-000000000a02', 'Secrets Org B', 'secrets-org-b', now())
          ON CONFLICT ("id") DO NOTHING`,
       );
       await seedPool.query(
@@ -28,7 +35,8 @@ describe('Postgres Storage', () => {
          VALUES
            ('00000000-0000-7000-8000-000000000002', 'Test User Conformance', 'conformance@zuno.local', true, now(), now()),
            ('00000000-0000-7000-8000-000000000010', 'Test User A', 'a@zuno.local', true, now(), now()),
-           ('00000000-0000-7000-8000-000000000011', 'Test User B', 'b@zuno.local', true, now(), now())
+           ('00000000-0000-7000-8000-000000000011', 'Test User B', 'b@zuno.local', true, now(), now()),
+           ('00000000-0000-7000-8000-000000000a10', 'Secrets User A', 'secrets-a@zuno.local', true, now(), now())
          ON CONFLICT ("id") DO NOTHING`,
       );
     } finally {
@@ -42,14 +50,17 @@ describe('Postgres Storage', () => {
 
   runStorageConformance({
     create: async () => {
-      const storage = createPostgresStorage({ connectionString });
+      const storage = createPostgresStorage({
+        connectionString,
+        secretEncryptionKey: TEST_ENCRYPTION_KEY,
+      });
       return {
         storage,
         teardown: async () => {
           const truncatePool = new Pool({ connectionString });
           try {
             await truncatePool.query(
-              'TRUNCATE agent_sessions, messages, tasks, events, workspaces, working_copies, user_memory_entries, org_memory_entries, org_memory_drafts CASCADE',
+              'TRUNCATE agent_sessions, messages, tasks, events, workspaces, working_copies, user_memory_entries, org_memory_entries, org_memory_drafts, org_secrets CASCADE',
             );
           } finally {
             await truncatePool.end();

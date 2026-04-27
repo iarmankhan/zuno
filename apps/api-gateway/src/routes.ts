@@ -16,6 +16,7 @@ import {
 } from '@zuno/shared';
 import type { Sandbox, SandboxError } from '@zuno/sandbox/interface';
 import type { Session, Storage } from '@zuno/storage/interface';
+import type { SandboxEnvPolicy } from './compose.js';
 
 // `.strict()` so any stray field — like the old `repoUrl` / `defaultBranch`
 // from the walked-back design — fails closed with a clear error rather than
@@ -64,8 +65,30 @@ async function requireAuth(c: Context, authCfg: AuthCfg): Promise<Identity | Res
 export interface RouteDeps {
   readonly storage: Storage;
   readonly sandbox: Sandbox;
+  readonly sandboxEnvPolicy: SandboxEnvPolicy;
   readonly authCfg: AuthCfg;
+  /**
+   * Source of host env values eligible for passthrough. Defaults to
+   * `process.env`; overridable in tests so an integration suite can prove
+   * unlisted host vars never reach the sandbox.
+   */
+  readonly hostEnv?: Readonly<Record<string, string | undefined>>;
 }
+
+const SetSecretRequest = z
+  .object({
+    name: z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/, {
+      message: 'name must be POSIX env-var-shaped (uppercase, leading letter, ≤64 chars)',
+    }),
+    value: z.string(),
+  })
+  .strict();
+
+const RemoveSecretRequest = z
+  .object({
+    name: z.string().min(1),
+  })
+  .strict();
 
 export function buildRoutes(deps: RouteDeps): Hono {
   const app = new Hono();
@@ -230,6 +253,65 @@ export function buildRoutes(deps: RouteDeps): Hono {
     return c.json({ ok: true });
   });
 
+  // Org-secrets admin endpoints. Every action requires a user actor with
+  // `org_admin` role; service accounts (api-key path) are explicitly rejected
+  // — secret rotation is a human concern. The org is taken from the
+  // identity, never the request body, so a member with stale auth cannot
+  // poke at another org's secrets.
+  app.post('/api/secrets', async (c) => {
+    const authResult = await requireAuth(c, deps.authCfg);
+    if (authResult instanceof Response) return authResult;
+    const guard = requireOrgAdmin(authResult);
+    if (!guard.ok) return c.json(guard.body, guard.status);
+
+    const body: unknown = await c.req.json().catch(() => null);
+    const parsed = SetSecretRequest.safeParse(body);
+    if (!parsed.success) {
+      return c.json(
+        { error: 'invalid_input', reason: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') },
+        400,
+      );
+    }
+    const r = await deps.storage.setOrgSecret({
+      orgId: guard.auth.orgId,
+      name: parsed.data.name,
+      value: parsed.data.value,
+      createdBy: guard.auth.userId,
+    });
+    if (!r.isOk()) return storageErrorResponse(c, r.error);
+    return c.json({ ok: true });
+  });
+
+  app.get('/api/secrets', async (c) => {
+    const authResult = await requireAuth(c, deps.authCfg);
+    if (authResult instanceof Response) return authResult;
+    const guard = requireOrgAdmin(authResult);
+    if (!guard.ok) return c.json(guard.body, guard.status);
+
+    const r = await deps.storage.listOrgSecretNames(guard.auth.orgId);
+    if (!r.isOk()) return storageErrorResponse(c, r.error);
+    return c.json({ names: r.value });
+  });
+
+  app.delete('/api/secrets', async (c) => {
+    const authResult = await requireAuth(c, deps.authCfg);
+    if (authResult instanceof Response) return authResult;
+    const guard = requireOrgAdmin(authResult);
+    if (!guard.ok) return c.json(guard.body, guard.status);
+
+    const body: unknown = await c.req.json().catch(() => null);
+    const parsed = RemoveSecretRequest.safeParse(body);
+    if (!parsed.success) {
+      return c.json(
+        { error: 'invalid_input', reason: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') },
+        400,
+      );
+    }
+    const r = await deps.storage.removeOrgSecret(guard.auth.orgId, parsed.data.name);
+    if (!r.isOk()) return storageErrorResponse(c, r.error);
+    return c.json({ ok: true });
+  });
+
   app.post('/internal/cron/tick', async (c) => {
     const internal = c.req.header('x-zuno-internal-token');
     const r = verifyInternalToken(internal ?? null, { internalToken: deps.authCfg.internalToken });
@@ -256,8 +338,8 @@ type ProvisionResult =
  * sandbox vendor, reused across sessions. The working copy is fresh per
  * session: a container running the base image with `/workspace` empty.
  * Cloning is the agent's job via `bash`. Credentials reach the container
- * via `env` (sourced from `org_secrets` in #47); for now the env map is
- * empty until #47 lands.
+ * via `env`, sourced from a strict allowlist (`SANDBOX_ENV_PASSTHROUGH`)
+ * merged with org_secrets — DB values win on collision.
  */
 async function provisionForSession(deps: RouteDeps, session: Session): Promise<ProvisionResult> {
   const sandboxKind = 'local-docker';
@@ -278,16 +360,15 @@ async function provisionForSession(deps: RouteDeps, session: Session): Promise<P
     return { ok: false, detail: `storage.upsertWorkspace failed: ${JSON.stringify(upsert.error)}` };
   }
 
-  // #47 lands org-secrets fetch + SANDBOX_ENV_PASSTHROUGH merge here. Until
-  // then, the working copy starts with an empty env map.
-  const env: Record<string, string> = {};
+  const envResult = await buildSandboxEnv(deps, session);
+  if (!envResult.ok) return { ok: false, detail: envResult.detail };
 
   const wcSandbox = await deps.sandbox.createWorkingCopy({
     workspaceId: upsert.value.id,
     sessionId: session.id,
     fromSnapshot: provisioned.value.baseSnapshot,
     branchName: deriveBranchName(session.id),
-    env,
+    env: envResult.env,
   });
   if (!wcSandbox.isOk()) {
     return { ok: false, detail: sandboxFailureDetail('createWorkingCopy', wcSandbox.error) };
@@ -321,4 +402,87 @@ function sandboxFailureDetail(method: string, e: SandboxError): string {
 
 function deriveBranchName(sid: SessionId): string {
   return `agent/zuno-${String(sid).slice(0, 8)}`;
+}
+
+type EnvBuildResult =
+  | { readonly ok: true; readonly env: Readonly<Record<string, string>> }
+  | { readonly ok: false; readonly detail: string };
+
+/**
+ * Compose the env map handed to `sandbox.createWorkingCopy`.
+ *
+ * STRICT ALLOWLIST — `SANDBOX_ENV_PASSTHROUGH` lists the host vars eligible
+ * to forward; nothing outside that list is ever copied. This is what keeps
+ * gateway secrets (DATABASE_URL / BETTER_AUTH_SECRET / MODEL_API_KEY) from
+ * leaking into the agent's container.
+ *
+ * Org secrets win on collision: `{ ...passthrough, ...orgSecrets }`. If the
+ * encryption key isn't configured (`ZUNO_SECRET_ENCRYPTION_KEY` unset),
+ * `getOrgSecrets` returns `unavailable`; we fail-open with passthrough-only
+ * since the host operator chose not to enable secrets.
+ */
+async function buildSandboxEnv(deps: RouteDeps, session: Session): Promise<EnvBuildResult> {
+  const hostEnv = deps.hostEnv ?? process.env;
+  const passthrough: Record<string, string> = {};
+  for (const name of deps.sandboxEnvPolicy.passthroughNames) {
+    const value = hostEnv[name];
+    if (typeof value === 'string') passthrough[name] = value;
+  }
+
+  const secretsResult = await deps.storage.getOrgSecrets(session.orgId);
+  if (!secretsResult.isOk()) {
+    if (secretsResult.error.kind === 'unavailable') {
+      // Encryption key not configured — fail-open with passthrough only.
+      return { ok: true, env: passthrough };
+    }
+    return {
+      ok: false,
+      detail: `storage.getOrgSecrets failed: ${JSON.stringify(secretsResult.error)}`,
+    };
+  }
+
+  return { ok: true, env: { ...passthrough, ...secretsResult.value } };
+}
+
+interface AdminGuardError {
+  readonly ok: false;
+  readonly status: 401 | 403;
+  readonly body: { readonly error: string; readonly reason: string };
+}
+
+type AdminGuardResult =
+  | { readonly ok: true; readonly auth: Extract<Identity, { kind: 'user' }> }
+  | AdminGuardError;
+
+function requireOrgAdmin(auth: Identity): AdminGuardResult {
+  if (auth.kind !== 'user') {
+    return {
+      ok: false,
+      status: 403,
+      body: { error: 'forbidden', reason: 'org_secrets requires a user actor' },
+    };
+  }
+  if (auth.role !== 'org_admin') {
+    return {
+      ok: false,
+      status: 403,
+      body: { error: 'forbidden', reason: 'org_admin role required' },
+    };
+  }
+  return { ok: true, auth };
+}
+
+function storageErrorResponse(c: Context, e: { readonly kind: string }): Response {
+  switch (e.kind) {
+    case 'not_found':
+      return c.json({ error: 'not_found', reason: JSON.stringify(e) }, 404);
+    case 'invariant_violation':
+      return c.json({ error: 'invalid_input', reason: JSON.stringify(e) }, 400);
+    case 'unavailable':
+      return c.json({ error: 'unavailable', reason: JSON.stringify(e) }, 503);
+    case 'conflict':
+      return c.json({ error: 'conflict', reason: JSON.stringify(e) }, 409);
+    default:
+      return c.json({ error: 'storage_failed', reason: JSON.stringify(e) }, 500);
+  }
 }

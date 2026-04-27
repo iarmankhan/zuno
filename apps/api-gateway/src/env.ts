@@ -24,6 +24,19 @@ const EnvSchema = z
     OPENAI_ORG_ID: z.string().min(1).optional(),
     SANDBOX_KIND: z.enum(['local-docker']).default('local-docker'),
     SANDBOX_BASE_IMAGE: z.string().default('node:22-bookworm'),
+    // Strict allowlist of host env-var names that may pass through to the
+    // sandbox. NOT a forwarder — only names listed here are forwarded.
+    // Comma- or whitespace-separated, e.g. "HTTP_PROXY,NO_PROXY". Empty by
+    // default: gateway secrets (DATABASE_URL, BETTER_AUTH_SECRET,
+    // MODEL_API_KEY, etc.) MUST NEVER reach the sandbox.
+    SANDBOX_ENV_PASSTHROUGH: z.string().default(''),
+    // 32-byte AES-256-GCM key as 64 hex chars. Required to read/write
+    // org_secrets; without it, the secrets endpoints and the
+    // session-provisioning secret-fetch return `unavailable`.
+    ZUNO_SECRET_ENCRYPTION_KEY: z
+      .string()
+      .regex(/^[0-9a-fA-F]{64}$/, 'must be 64 hex chars (32 bytes)')
+      .optional(),
     CRON_INTERNAL_TOKEN: z.string().min(1),
     ZUNO_DEV_AUTH_BYPASS: z.string().optional(),
     PORT: z.coerce.number().int().positive().default(8080),

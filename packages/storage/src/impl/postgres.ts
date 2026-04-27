@@ -29,6 +29,7 @@ import type {
   Message,
   Session,
   SessionState,
+  SetOrgSecretInput,
   Storage,
   StorageError,
   Task,
@@ -55,10 +56,23 @@ import {
   rowToWorkingCopy,
   rowToWorkspace,
 } from './workspace-memory-mappers.js';
+import {
+  CryptoConfigError,
+  decryptSecret,
+  encryptSecret,
+  parseEncryptionKey,
+} from './secrets-crypto.js';
 
 export interface PostgresStorageConfig {
   readonly connectionString: string;
   readonly poolSize?: number;
+  /**
+   * 32-byte AES-256-GCM key as a hex string (64 chars). Required when
+   * org_secrets methods are exercised; storage methods that touch encrypted
+   * data return `unavailable` when no key is configured. See
+   * `secrets-crypto.ts` for the wire format.
+   */
+  readonly secretEncryptionKey?: string;
 }
 
 export function createPostgresStorage(config: PostgresStorageConfig): Storage {
@@ -66,7 +80,11 @@ export function createPostgresStorage(config: PostgresStorageConfig): Storage {
     connectionString: config.connectionString,
     max: config.poolSize ?? 10,
   });
-  return makeStorage({ kind: 'pool', pool });
+  const encryptionKey =
+    config.secretEncryptionKey !== undefined
+      ? parseEncryptionKey(config.secretEncryptionKey)
+      : null;
+  return makeStorage({ kind: 'pool', pool }, encryptionKey);
 }
 
 type Executor = { kind: 'pool'; pool: Pool } | { kind: 'client'; client: PoolClient; pool: Pool };
@@ -98,7 +116,21 @@ function isPgUniqueViolation(e: unknown): boolean {
   return e.code === '23505';
 }
 
-function makeStorage(executor: Executor): Storage {
+const SECRET_NAME_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+function validateSecretName(
+  name: string,
+): { kind: 'invariant_violation'; reason: string } | null {
+  if (!SECRET_NAME_RE.test(name)) {
+    return {
+      kind: 'invariant_violation',
+      reason: `secret name "${name}" must match ${String(SECRET_NAME_RE)} (POSIX env-var-shaped: uppercase, leading letter, ≤64 chars)`,
+    };
+  }
+  return null;
+}
+
+function makeStorage(executor: Executor, encryptionKey: Buffer | null): Storage {
   return {
     async createSession(input: CreateSessionInput): Promise<Result<Session, StorageError>> {
       const id = newId();
@@ -889,6 +921,126 @@ function makeStorage(executor: Executor): Storage {
       }
     },
 
+    async setOrgSecret(input: SetOrgSecretInput): Promise<Result<void, StorageError>> {
+      if (encryptionKey === null) {
+        return err({
+          kind: 'unavailable',
+          reason: 'ZUNO_SECRET_ENCRYPTION_KEY not configured; secrets disabled',
+        });
+      }
+      const nameValidation = validateSecretName(input.name);
+      if (nameValidation !== null) return err(nameValidation);
+      try {
+        const blob = encryptSecret(input.value, encryptionKey);
+        // PRIMARY KEY (org_id, name) — upsert with un-soft-delete on conflict.
+        const result = await exec(
+          executor,
+          `INSERT INTO org_secrets (org_id, name, value_encrypted, created_by)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (org_id, name)
+           DO UPDATE SET value_encrypted = EXCLUDED.value_encrypted,
+                         updated_at = now(),
+                         deleted_at = NULL
+           RETURNING org_id`,
+          [input.orgId, input.name, blob, input.createdBy],
+        );
+        if (result.rows.length === 0) {
+          return err({ kind: 'unavailable', reason: 'upsert returned no row' });
+        }
+        return ok(undefined);
+      } catch (e) {
+        if (e instanceof CryptoConfigError) {
+          return err({ kind: 'unavailable', reason: e.message });
+        }
+        return err(unavailable(e));
+      }
+    },
+
+    async getOrgSecrets(
+      orgIdValue: OrgId,
+    ): Promise<Result<Readonly<Record<string, string>>, StorageError>> {
+      if (encryptionKey === null) {
+        return err({
+          kind: 'unavailable',
+          reason: 'ZUNO_SECRET_ENCRYPTION_KEY not configured; secrets disabled',
+        });
+      }
+      try {
+        const result = await exec(
+          executor,
+          `SELECT name, value_encrypted FROM org_secrets
+           WHERE org_id = $1 AND deleted_at IS NULL`,
+          [orgIdValue],
+        );
+        const out: Record<string, string> = {};
+        for (const row of result.rows) {
+          if (
+            typeof row !== 'object' ||
+            row === null ||
+            !('name' in row) ||
+            !('value_encrypted' in row)
+          ) {
+            continue;
+          }
+          const { name, value_encrypted } = row;
+          if (typeof name !== 'string' || !Buffer.isBuffer(value_encrypted)) continue;
+          out[name] = decryptSecret(value_encrypted, encryptionKey);
+        }
+        return ok(out);
+      } catch (e) {
+        if (e instanceof CryptoConfigError) {
+          return err({ kind: 'unavailable', reason: e.message });
+        }
+        return err(unavailable(e));
+      }
+    },
+
+    async listOrgSecretNames(
+      orgIdValue: OrgId,
+    ): Promise<Result<readonly string[], StorageError>> {
+      try {
+        const result = await exec(
+          executor,
+          `SELECT name FROM org_secrets
+           WHERE org_id = $1 AND deleted_at IS NULL
+           ORDER BY name`,
+          [orgIdValue],
+        );
+        const out: string[] = [];
+        for (const row of result.rows) {
+          if (typeof row !== 'object' || row === null || !('name' in row)) continue;
+          const { name } = row;
+          if (typeof name === 'string') out.push(name);
+        }
+        return ok(out);
+      } catch (e) {
+        return err(unavailable(e));
+      }
+    },
+
+    async removeOrgSecret(
+      orgIdValue: OrgId,
+      name: string,
+    ): Promise<Result<void, StorageError>> {
+      const nameValidation = validateSecretName(name);
+      if (nameValidation !== null) return err(nameValidation);
+      try {
+        const result = await exec(
+          executor,
+          `UPDATE org_secrets SET deleted_at = now()
+           WHERE org_id = $1 AND name = $2 AND deleted_at IS NULL
+           RETURNING org_id`,
+          [orgIdValue, name],
+        );
+        if (result.rows.length === 0) {
+          return err({ kind: 'not_found', resource: 'org_secret', id: name });
+        }
+        return ok(undefined);
+      } catch (e) {
+        return err(unavailable(e));
+      }
+    },
+
     async close(): Promise<void> {
       if (executor.kind === 'pool') {
         await executor.pool.end();
@@ -901,12 +1053,12 @@ function makeStorage(executor: Executor): Storage {
       fn: (tx: Storage) => Promise<Result<T, StorageError>>,
     ): Promise<Result<T, StorageError>> {
       if (executor.kind === 'client') {
-        return fn(makeStorage(executor));
+        return fn(makeStorage(executor, encryptionKey));
       }
       const client = await executor.pool.connect();
       try {
         await client.query('BEGIN');
-        const txStorage = makeStorage({ kind: 'client', client, pool: executor.pool });
+        const txStorage = makeStorage({ kind: 'client', client, pool: executor.pool }, encryptionKey);
         const result = await fn(txStorage);
         if (result.isOk()) {
           await client.query('COMMIT');

@@ -22,17 +22,31 @@ export interface AuthConfig {
   readonly betterAuth: BetterAuthInstance;
 }
 
+export interface SandboxEnvPolicy {
+  /** Strict allowlist of host env-var names that may pass through. */
+  readonly passthroughNames: readonly string[];
+}
+
 export interface Composed {
   readonly agentLoop: AgentLoop;
   readonly storage: Storage;
   readonly sandbox: Sandbox;
+  readonly sandboxEnvPolicy: SandboxEnvPolicy;
   readonly authConfig: AuthConfig;
   readonly betterAuth: BetterAuthInstance;
 }
 
 export function compose(env: Env): Composed {
-  const storage = createPostgresStorage({ connectionString: env.DATABASE_URL });
+  const storage = createPostgresStorage({
+    connectionString: env.DATABASE_URL,
+    ...(env.ZUNO_SECRET_ENCRYPTION_KEY !== undefined
+      ? { secretEncryptionKey: env.ZUNO_SECRET_ENCRYPTION_KEY }
+      : {}),
+  });
   const sandbox = createDockerSandbox({ baseImage: env.SANDBOX_BASE_IMAGE });
+  const sandboxEnvPolicy: SandboxEnvPolicy = {
+    passthroughNames: parsePassthrough(env.SANDBOX_ENV_PASSTHROUGH),
+  };
   const memory = createBuiltinMemory(storage);
   const skills = createFsSkillRepository({
     orgSkillsRoot: 'skills',
@@ -51,7 +65,25 @@ export function compose(env: Env): Composed {
     internalToken: env.CRON_INTERNAL_TOKEN,
     betterAuth,
   };
-  return { agentLoop, storage, sandbox, authConfig, betterAuth };
+  return { agentLoop, storage, sandbox, sandboxEnvPolicy, authConfig, betterAuth };
+}
+
+function parsePassthrough(raw: string): readonly string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const part of raw.split(/[,\s]+/)) {
+    const trimmed = part.trim();
+    if (trimmed === '') continue;
+    if (!/^[A-Z][A-Z0-9_]{0,127}$/.test(trimmed)) {
+      throw new Error(
+        `SANDBOX_ENV_PASSTHROUGH entry "${trimmed}" must be POSIX env-var-shaped (uppercase, leading letter, ≤128 chars)`,
+      );
+    }
+    if (seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+  }
+  return out;
 }
 
 function composeModel(env: Env): LanguageModelV1 {

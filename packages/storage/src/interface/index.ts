@@ -219,6 +219,23 @@ export interface ListOpts {
   readonly cursor?: string;
 }
 
+/**
+ * Org-level secret. Opaque to the harness — values are env-var-shaped strings
+ * the agent receives in its sandbox container (e.g. `GH_TOKEN`,
+ * `GIT_AUTHOR_EMAIL`, internal-API keys). The platform never inspects what
+ * a secret is for. Encrypted at rest with AES-256-GCM.
+ *
+ * `name` validation lives at the API boundary in Zod
+ * (`/^[A-Z][A-Z0-9_]{0,63}$/`); the storage methods reject invalid names
+ * with `invariant_violation` as a defense-in-depth check.
+ */
+export interface SetOrgSecretInput {
+  readonly orgId: OrgId;
+  readonly name: string;
+  readonly value: string;
+  readonly createdBy: UserId;
+}
+
 export interface Storage {
   createSession(input: CreateSessionInput): Promise<Result<Session, StorageError>>;
   getSession(id: SessionId): Promise<Result<Session, StorageError>>;
@@ -273,6 +290,11 @@ export interface Storage {
   appendMemoryDraft(input: AppendMemoryDraftInput): Promise<Result<MemoryDraft, StorageError>>;
   listMemoryDrafts(orgId: OrgId): Promise<Result<readonly MemoryDraft[], StorageError>>;
   promoteMemoryDraft(id: MemoryDraftId): Promise<Result<MemoryEntry, StorageError>>;
+
+  setOrgSecret(input: SetOrgSecretInput): Promise<Result<void, StorageError>>;
+  getOrgSecrets(orgId: OrgId): Promise<Result<Readonly<Record<string, string>>, StorageError>>;
+  listOrgSecretNames(orgId: OrgId): Promise<Result<readonly string[], StorageError>>;
+  removeOrgSecret(orgId: OrgId, name: string): Promise<Result<void, StorageError>>;
 
   transaction<T>(fn: (tx: Storage) => Promise<Result<T, StorageError>>): Promise<Result<T, StorageError>>;
 
