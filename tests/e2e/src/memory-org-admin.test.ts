@@ -4,7 +4,9 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testconta
 import { applyMigrations, createPostgresStorage } from '@zuno/storage';
 import type { Storage } from '@zuno/storage/interface';
 import { buildRoutes } from '@zuno/api-gateway/routes';
-import { createBetterAuthInstance, type BetterAuthInstance } from '@zuno/auth';
+import { createBetterAuthInstance, DEV_ORG_ID, DEV_USER_ID, type BetterAuthInstance } from '@zuno/auth';
+import { createBuiltinMemory } from '@zuno/memory';
+import { sessionId as brandSessionId } from '@zuno/shared';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -69,7 +71,7 @@ describe('POST/GET/DELETE /memory/org (#30 Layer 2a)', () => {
     await storage.close();
   });
 
-  it('admin POST adds an org-memory entry; GET lists it; rendered prompt includes it', async () => {
+  it('admin POST adds an org-memory entry; GET lists it; the entry surfaces in MemoryProvider.buildSystemPromptBlock', async () => {
     const workspaceRoot = await mkdtemp(join(tmpdir(), 'zuno-mem-org-'));
     const sandbox = createStubSandbox({ workspaceRoot });
     const app = buildRoutes({
@@ -99,6 +101,36 @@ describe('POST/GET/DELETE /memory/org (#30 Layer 2a)', () => {
     expect(entries.length).toBe(1);
     expect(entries[0]?.content).toBe('Always use kebab-case for filenames.');
     expect(entries[0]?.source).toBe('admin');
+
+    // Acceptance criterion: a session in the same org sees the entry in
+    // its system-prompt block. devBypass resolves to DEV_USER_ID +
+    // DEV_ORG_ID, so we render against those.
+    const memory = createBuiltinMemory(storage);
+    const block = await memory.buildSystemPromptBlock({
+      orgId: DEV_ORG_ID,
+      userId: DEV_USER_ID,
+      sessionId: brandSessionId('00000000-0000-7000-8000-0000000000ff'),
+    });
+    expect(block.isOk()).toBe(true);
+    if (block.isOk()) {
+      expect(block.value).toContain('Always use kebab-case for filenames.');
+      expect(block.value).toContain('## Org notes');
+    }
+
+    // Audit field: created_by_user_id MUST be the admin actor's userId.
+    // The public MemoryEntry shape doesn't expose this column, so check
+    // it directly via SQL (it's the acceptance criterion for #30).
+    const auditPool = new Pool({ connectionString });
+    try {
+      const audit = await auditPool.query<{ created_by_user_id: string | null }>(
+        `SELECT created_by_user_id FROM org_memory_entries WHERE org_id = $1`,
+        [DEV_ORG_ID],
+      );
+      expect(audit.rows.length).toBe(1);
+      expect(audit.rows[0]?.created_by_user_id).toBe(DEV_USER_ID);
+    } finally {
+      await auditPool.end();
+    }
   });
 
   it('DELETE removes an org-memory entry', async () => {
