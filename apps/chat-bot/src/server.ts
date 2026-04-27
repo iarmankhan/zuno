@@ -249,7 +249,9 @@ app.on(['POST'], '/slack/events', async (c) => {
 });
 
 const server = serve({ fetch: app.fetch, port: env.PORT });
-console.warn(`zuno chat-bot listening on :${String(env.PORT)}`);
+console.warn(
+  `zuno chat-bot listening on :${String(env.PORT)} | configured org=${env.CHAT_BOT_DEFAULT_ORG_ID} | gateway=${env.GATEWAY_URL}`,
+);
 
 const shutdown = async (sig: string): Promise<void> => {
   console.warn(`zuno chat-bot received ${sig}; shutting down…`);

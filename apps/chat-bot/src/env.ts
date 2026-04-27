@@ -21,6 +21,18 @@ const EnvSchema = z.object({
   // gateway. Issued by an org admin via Better Auth's apiKey plugin.
   GATEWAY_SERVICE_ACCOUNT_TOKEN: z.string().min(1),
 
+  // M2-minimal Slack workspace ↔ Zuno org mapping. The single org that
+  // owns this chat-bot deployment — every Slack message routes here.
+  // The service-account token's apiKey.metadata.orgId is what actually
+  // ends up on the session (the gateway derives the session's orgId
+  // from the bearer); this env var documents the operator's intent and
+  // is logged at startup so a misconfigured token surfaces visibly. A
+  // runtime check against a `/whoami` endpoint is a follow-up.
+  //
+  // Multi-org Slack-workspace mapping is M3 — needs Better Auth
+  // organization-plugin install flow + per-workspace bot tokens.
+  CHAT_BOT_DEFAULT_ORG_ID: z.string().uuid(),
+
   PORT: z.coerce.number().int().positive().default(8081),
 });
 

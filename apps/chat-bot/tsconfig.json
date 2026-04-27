@@ -1,7 +1,7 @@
 {
   "extends": "@zuno/tsconfig/base.json",
   "compilerOptions": {
-    "rootDir": "src",
+    "rootDir": ".",
     // The Vercel `chat` SDK + `@chat-adapter/slack` declare optional
     // properties (botUserId etc.) as `?: T` while their implementations
     // expose getters typed `T | undefined`. Under exactOptionalPropertyTypes
@@ -11,5 +11,5 @@
     // never-set-to-undefined contract elsewhere in the repo.
     "exactOptionalPropertyTypes": false
   },
-  "include": ["src/**/*"]
+  "include": ["src/**/*", "test/**/*"]
 }

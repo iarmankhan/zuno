@@ -117,6 +117,42 @@ describe('POST /agent/runs — workspace provisioning (#22)', () => {
     }
   });
 
+  it('service-account caller (api-key path) can create runs (#32 gating dropped)', async () => {
+    // POST /agent/runs used to 403 service-account actors. The chat-bot
+    // (#32) authenticates as a service account into the gateway, so
+    // that gate had to come off. Identity-derived actor + orgId
+    // protect against a service account impersonating a user: the
+    // session lands with `actor: { kind: 'service_account', ... }` and
+    // orgId comes from the bearer.
+    const workspaceRoot = await mkdtemp(join(tmpdir(), 'zuno-route-'));
+    const sandbox = createStubSandbox({ workspaceRoot });
+    const internalToken = 'svc-test-token';
+    const app = buildRoutes({
+      storage,
+      sandbox,
+      sandboxEnvPolicy: { passthroughNames: [] },
+      authCfg: { devBypass: false, internalToken, betterAuth },
+    });
+
+    const res = await app.fetch(
+      new Request('http://test/agent/runs', {
+        method: 'POST',
+        headers: {
+          'x-zuno-internal-token': internalToken,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ prompt: 'service-account run' }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    const body = readCreateRun(await res.json());
+    const sess = await storage.getSession(brandSessionId(body.sessionId));
+    expect(sess.isOk()).toBe(true);
+    if (sess.isOk()) {
+      expect(sess.value.actor.kind).toBe('service_account');
+    }
+  });
+
   it('rejects unknown fields like the legacy repoUrl with 400 (strict zod)', async () => {
     const workspaceRoot = await mkdtemp(join(tmpdir(), 'zuno-route-'));
     const sandbox = createStubSandbox({ workspaceRoot });

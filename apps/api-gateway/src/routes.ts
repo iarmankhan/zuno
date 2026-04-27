@@ -110,7 +110,6 @@ export function buildRoutes(deps: RouteDeps): Hono {
   app.post('/agent/runs', async (c) => {
     const auth = await requireAuth(c, deps.authCfg);
     if (auth instanceof Response) return auth;
-    if (auth.kind !== 'user') return c.json({ error: 'forbidden', reason: 'create requires user actor' }, 403);
 
     const body: unknown = await c.req.json().catch(() => null);
     const parsed = CreateRunRequest.safeParse(body);
@@ -121,9 +120,19 @@ export function buildRoutes(deps: RouteDeps): Hono {
       );
     }
 
+    // Service-account callers (api-key path) can create runs — that's the
+    // chat-bot's whole reason for existing (#32). The session's actor
+    // is derived from the bearer's identity; the gateway doesn't accept
+    // an actor override in the body, so a misbehaving caller can't
+    // impersonate someone else. orgId always comes from the identity.
+    const sessionActor =
+      auth.kind === 'user'
+        ? { kind: 'user' as const, userId: auth.userId }
+        : { kind: 'service_account' as const, serviceAccountId: auth.serviceAccountId };
+
     const created = await deps.storage.createSession({
       orgId: auth.orgId,
-      actor: { kind: 'user', userId: auth.userId },
+      actor: sessionActor,
       ...(parsed.data.iterationBudget !== undefined ? { iterationBudget: parsed.data.iterationBudget } : {}),
     });
     if (!created.isOk()) return c.json({ error: 'storage_failed', reason: JSON.stringify(created.error) }, 500);
