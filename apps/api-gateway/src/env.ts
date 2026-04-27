@@ -22,8 +22,11 @@ const EnvSchema = z
     // OpenAI extras (Azure OpenAI / proxies).
     OPENAI_BASE_URL: z.string().url().optional(),
     OPENAI_ORG_ID: z.string().min(1).optional(),
-    SANDBOX_KIND: z.enum(['local-docker']).default('local-docker'),
+    SANDBOX_KIND: z.enum(['local-docker', 'daytona']).default('local-docker'),
     SANDBOX_BASE_IMAGE: z.string().default('node:22-bookworm'),
+    DAYTONA_API_KEY: z.string().min(1).optional(),
+    DAYTONA_API_URL: z.string().url().optional(),
+    DAYTONA_NETWORK_ALLOWLIST: z.string().optional(),
     // Strict allowlist of host env-var names that may pass through to the
     // sandbox. NOT a forwarder — only names listed here are forwarded.
     // Comma- or whitespace-separated, e.g. "HTTP_PROXY,NO_PROXY". Empty by
@@ -59,6 +62,13 @@ const EnvSchema = z
           message: `GCP_PROJECT and GCP_LOCATION are required when MODEL_PROVIDER='${env.MODEL_PROVIDER}'`,
         });
       }
+    }
+    if (env.SANDBOX_KIND === 'daytona' && env.DAYTONA_API_KEY === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['DAYTONA_API_KEY'],
+        message: `DAYTONA_API_KEY is required when SANDBOX_KIND='daytona'`,
+      });
     }
   });
 

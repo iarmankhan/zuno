@@ -8,6 +8,7 @@ import {
 import { createBetterAuthInstance, type BetterAuthInstance } from '@zuno/auth';
 import { createBuiltinMemory } from '@zuno/memory';
 import { createDockerSandbox } from '@zuno/sandbox-local-docker';
+import { createDaytonaSandbox } from '@zuno/sandbox-daytona';
 import { createFsSkillRepository } from '@zuno/skills';
 import { createPostgresStorage } from '@zuno/storage';
 import type { Sandbox } from '@zuno/sandbox/interface';
@@ -42,7 +43,7 @@ export function compose(env: Env): Composed {
       ? { secretEncryptionKey: env.ZUNO_SECRET_ENCRYPTION_KEY }
       : {}),
   });
-  const sandbox = createDockerSandbox({ baseImage: env.SANDBOX_BASE_IMAGE });
+  const sandbox = composeSandbox(env);
   const sandboxEnvPolicy: SandboxEnvPolicy = {
     passthroughNames: parsePassthrough(env.SANDBOX_ENV_PASSTHROUGH),
   };
@@ -83,6 +84,26 @@ function parsePassthrough(raw: string): readonly string[] {
     out.push(trimmed);
   }
   return out;
+}
+
+function composeSandbox(env: Env): Sandbox {
+  switch (env.SANDBOX_KIND) {
+    case 'local-docker':
+      return createDockerSandbox({ baseImage: env.SANDBOX_BASE_IMAGE });
+    case 'daytona': {
+      if (env.DAYTONA_API_KEY === undefined) {
+        throw new Error("DAYTONA_API_KEY is required when SANDBOX_KIND='daytona'");
+      }
+      return createDaytonaSandbox({
+        apiKey: env.DAYTONA_API_KEY,
+        ...(env.DAYTONA_API_URL !== undefined ? { apiUrl: env.DAYTONA_API_URL } : {}),
+        defaultImage: env.SANDBOX_BASE_IMAGE,
+        ...(env.DAYTONA_NETWORK_ALLOWLIST !== undefined
+          ? { networkAllowList: env.DAYTONA_NETWORK_ALLOWLIST }
+          : {}),
+      });
+    }
+  }
 }
 
 function composeModel(env: Env): LanguageModelV1 {

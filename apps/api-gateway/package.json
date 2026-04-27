@@ -28,6 +28,7 @@
     "@zuno/memory": "workspace:*",
     "@zuno/observability": "workspace:*",
     "@zuno/sandbox": "workspace:*",
+    "@zuno/sandbox-daytona": "workspace:*",
     "@zuno/sandbox-local-docker": "workspace:*",
     "@zuno/shared": "workspace:*",
     "@zuno/skills": "workspace:*",

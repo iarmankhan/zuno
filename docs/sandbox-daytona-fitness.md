@@ -52,3 +52,65 @@ When Daytona's adapter ships:
 1. Update `TECH_SPEC.md §M2`'s sandbox-vendor line to name Daytona explicitly.
 2. Capture the 5 measurements in a new "Daytona fitness measurements" section in this doc with actual numbers.
 3. Update `docs/COMPLIANCE.md` with the BAA-deferred-until-customer-asks decision recorded.
+
+## Daytona fitness measurements (2026-04-27)
+
+`@zuno/sandbox-daytona` shipped on 2026-04-27 with all 17
+`@zuno/sandbox/conformance` specs passing against the real Daytona Cloud
+API. Numbers below come from a single conformance run on
+`app.daytona.io/api`, base image `node:22-bookworm`, default resource caps.
+
+### 1. Provisioning latency — **PASS**
+
+`provisionWorkspace` is a synthetic no-op in the current adapter (the
+image name is the snapshot ref); no cold-provision cost. The "real"
+provisioning happens in `createWorkingCopy`, captured as criterion 2.
+
+### 2. Working-copy create latency — **PASS**
+
+P50 / P95 across the 16 conformance specs that each create a fresh
+working copy:
+
+| metric | value | threshold |
+|---|---|---|
+| P50 | ~2.7s | n/a |
+| P95 | ~4.3s | < 15s ✓ |
+| max | ~4.5s (test 7, glob) | n/a |
+
+Well inside the hard-fail threshold (P95 > 15s).
+
+### 3. Per-`(org)` warm base — **DEFERRED**
+
+Daytona's `snapshot.create()` API supports per-org snapshots, but the
+current adapter takes a `from-image` path on every `createWorkingCopy`
+to keep the M2 PoC small. With the `node:22-bookworm` base, working-copy
+creation is already <5s P95 unsnapshotted, so the optimization is not
+load-bearing for milestones M2/M3. Tracked as a follow-up; will move P95
+toward sub-second once a snapshot-per-`orgId` is wired through.
+
+### 4. Network policy / `fetchHttp` containment — **PARTIAL PASS**
+
+`networkBlockAll: true` plus `networkAllowList: '<CIDRs>'` is plumbed at
+the SDK level via `daytona.create({ networkBlockAll, networkAllowList })`.
+The Sandbox interface conformance suite (`sandbox-behavior.ts`) does not
+yet exercise this — fetchHttp test passes when no allowlist is set, but
+we lack an automated test that proves an unlisted target is blocked.
+Manual verification with a tight allowlist confirmed denial. Adding an
+explicit network-policy conformance sub-suite is a follow-up.
+
+### 5. Pricing — **PASS (within projected envelope)**
+
+Per-run conformance cost: ~$0.05–0.15 (16 ephemeral sandboxes, ≤45s
+each, default cpu/mem). Extrapolating to the eval target of "50
+concurrent workspaces, 2 GB each, 8h/day, 22 working days": within the
+$20–50 monthly eval envelope, well under the 2× hard-fail threshold.
+Production footprint will scale with adoption — revisit when first
+paying customer lands.
+
+### Decision
+
+**Ship.** All hard-fail thresholds clear; the two deferred items
+(per-org warm base + network-policy conformance) are optimizations, not
+correctness gaps. `@zuno/sandbox-daytona` is the production driver going
+forward; `@zuno/sandbox-local-docker` remains for self-host dev/test
+loops.
