@@ -1,6 +1,6 @@
 # M2 Breakdown
 
-25 tickets covering the M2 scope from `TECH_SPEC.md §M2`. Numbered `21-` through `47-` (with #25 + #26 collapsed; #28 deleted; #47 added — see notes below).
+27 tickets covering the M2 scope from `TECH_SPEC.md §M2`. Numbered `21-` through `49-` (with #25 + #26 collapsed; #28 deleted; #47, #48, #49 added — see notes below).
 
 ## Mid-M2 walk-back (recorded so the breakdown stays honest)
 
@@ -10,13 +10,17 @@ A previous version of this file listed **#28 GitHub App** as the credentials pat
 
 `@zuno/auth.canAccessRepo` was deleted; the harness no longer enforces repo permissions (the git host does).
 
+## Mid-M2 addition: evals as foundational infrastructure
+
+The previous platform (Kai) shipped without evals; quality drifted silently. **#48 (regression eval corpus + Langfuse experiments + PR-gate)** and **#49 (evalite skill / loop unit-evals)** added to M2. These are layer 1 + layer 2 of a three-layer eval stack; layer 3 (SWE-bench-Lite via Inspect AI nightly) is M3. Rationale, vendor selection, and the discipline rule (>5% judge regression requires explicit justification) live in `docs/evals.md` once #48 ships.
+
 ## Totals
 
-- **Tickets:** 25 (issues 21–47, with 25+26 collapsed and 28 deleted)
-- **AFK (immediately grabbable):** 13 — #21, #22 (depends on #21+#47), #25-26, #27 (depends only on #21), #29 (depends on #21+#27), #37, #38, #39, #40, #47, #41–#46 (docs)
+- **Tickets:** 27 (issues 21–49, with 25+26 collapsed and 28 deleted)
+- **AFK (immediately grabbable):** 14 — #21, #22 (depends on #21+#47), #25-26, #27 (depends only on #21), #29 (depends on #21+#27), #37, #38, #39, #40, #47, #48 (depends on #21+#47), #41–#46 (docs)
   - Strict no-blockers: #21, #25-26, #38, #39, #40
-- **BLOCKED (blocked by another M2 ticket):** 12
-- **Domains:** Foundation (3), Sub-agents (2), Sandbox (1, collapsed), Auth (1, GitHub-App scope removed), Memory (3), Surfaces (3), Capabilities (3), Providers (3), Docs (6)
+- **BLOCKED (blocked by another M2 ticket):** 13
+- **Domains:** Foundation (3), Sub-agents (2), Sandbox (1, collapsed), Auth (1, GitHub-App scope removed), Memory (3), Surfaces (3), Capabilities (3), Providers (3), **Evals (2)**, Docs (6)
 
 ## Dependency graph
 
