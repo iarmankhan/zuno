@@ -14,12 +14,39 @@ importers:
       '@types/node':
         specifier: ^22.7.0
         version: 22.19.17
+      '@types/pg':
+        specifier: ^8.11.0
+        version: 8.20.0
       '@vitest/coverage-v8':
         specifier: ^3.0.0
         version: 3.2.4(vitest@3.2.4(@types/node@22.19.17)(jiti@2.6.1)(tsx@4.21.0)(yaml@2.8.3))
+      '@zuno/agent-loop':
+        specifier: workspace:*
+        version: link:packages/agent-loop
+      '@zuno/auth':
+        specifier: workspace:*
+        version: link:packages/auth
       '@zuno/boundary-rules':
         specifier: workspace:*
         version: link:packages/tooling/boundary-rules
+      '@zuno/memory':
+        specifier: workspace:*
+        version: link:packages/memory
+      '@zuno/sandbox':
+        specifier: workspace:*
+        version: link:packages/sandbox
+      '@zuno/sandbox-local-docker':
+        specifier: workspace:*
+        version: link:packages/sandbox-local-docker
+      '@zuno/shared':
+        specifier: workspace:*
+        version: link:packages/shared
+      '@zuno/skills':
+        specifier: workspace:*
+        version: link:packages/skills
+      '@zuno/storage':
+        specifier: workspace:*
+        version: link:packages/storage
       eslint:
         specifier: ^9.13.0
         version: 9.39.4(jiti@2.6.1)
@@ -29,6 +56,9 @@ importers:
       jiti:
         specifier: ^2.4.0
         version: 2.6.1
+      pg:
+        specifier: ^8.13.0
+        version: 8.20.0
       tsx:
         specifier: ^4.19.0
         version: 4.21.0

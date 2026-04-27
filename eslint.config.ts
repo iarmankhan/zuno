@@ -12,6 +12,9 @@ export default tseslint.config(
       'tools/**',
       '**/drizzle.config.ts',
       'tests/e2e/fixtures/**',
+      // Eval task fixtures are arbitrary repo state — JS, Python, Go,
+      // whatever the task needs — and aren't part of any TS project.
+      'evals/tasks/*/repo/**',
     ],
   },
   ...tseslint.configs.strictTypeChecked,

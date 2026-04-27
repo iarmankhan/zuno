@@ -1,0 +1,4 @@
+# Eval runner outputs land here; one JSON per run. Each is reproducible
+# from a git SHA + the corpus, so we don't commit them.
+*.json
+!.gitignore
