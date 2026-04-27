@@ -57,6 +57,13 @@
       "when": 1783209600000,
       "tag": "0007_memory_hit_count",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1783296000000,
+      "tag": "0008_chat_thread_session_map",
+      "breakpoints": true
     }
   ]
 }

@@ -178,6 +178,8 @@ function makeInMemoryStorage(): InMemoryStorage {
     listOrgSecretNames: notImpl('listOrgSecretNames'),
     removeOrgSecret: notImpl('removeOrgSecret'),
     incrementMemoryHits: notImpl('incrementMemoryHits'),
+    mapThread: notImpl('mapThread'),
+    getSessionForThread: notImpl('getSessionForThread'),
     transaction: notImpl('transaction'),
     close: () => Promise.resolve(),
   };

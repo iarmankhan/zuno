@@ -1,4 +1,5 @@
 import type { Storage } from '../interface/index.js';
+import { runChatThreadsConformance } from './chat-threads.js';
 import { runEventsConformance } from './events.js';
 import { runSecretsConformance } from './secrets.js';
 import { runSessionsMessagesConformance } from './sessions-messages.js';
@@ -20,9 +21,11 @@ export function runStorageConformance(factory: ConformanceFactory): void {
   runTasksReaperConformance(factory);
   runWorkspacesMemoryConformance(factory);
   runSecretsConformance(factory);
+  runChatThreadsConformance(factory);
 }
 
 export {
+  runChatThreadsConformance,
   runEventsConformance,
   runSecretsConformance,
   runSessionsMessagesConformance,

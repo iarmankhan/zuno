@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import { messageId, sessionId, userId } from '@zuno/shared';
+import { renderEvent, type ThreadPost } from '../src/index.js';
+import type { AgentEvent } from '@zuno/shared';
+
+describe('renderEvent — agent event → thread post mapping', () => {
+  it('agent.message.completed → text post with contentSummary', () => {
+    const ev: AgentEvent = {
+      kind: 'agent.message.completed',
+      payload: {
+        messageId: messageId('00000000-0000-7000-8000-000000000001'),
+        role: 'assistant',
+        contentSummary: 'Edited foo.js, tests pass.',
+      },
+    };
+    expect(renderEvent(ev)).toEqual<ThreadPost>({
+      kind: 'text',
+      text: 'Edited foo.js, tests pass.',
+    });
+  });
+
+  it('agent.tool.completed → tool_completed post (status + summary preserved)', () => {
+    const ev: AgentEvent = {
+      kind: 'agent.tool.completed',
+      payload: { toolCallId: 'c1', status: 'error', summary: 'exit 1: bad' },
+    };
+    const out = renderEvent(ev);
+    expect(out?.kind).toBe('tool_completed');
+    if (out?.kind === 'tool_completed') {
+      expect(out.status).toBe('error');
+      expect(out.summary).toBe('exit 1: bad');
+    }
+  });
+
+  it('agent.plan.updated → plan_card post with checkbox counts', () => {
+    const ev: AgentEvent = {
+      kind: 'agent.plan.updated',
+      payload: { planPath: 'docs/plan.md', checkboxesDone: 2, checkboxesTotal: 5 },
+    };
+    expect(renderEvent(ev)).toEqual<ThreadPost>({
+      kind: 'plan_card',
+      planPath: 'docs/plan.md',
+      checkboxesDone: 2,
+      checkboxesTotal: 5,
+    });
+  });
+
+  it('agent.run.completed → run_terminal{completed}', () => {
+    const ev: AgentEvent = {
+      kind: 'agent.run.completed',
+      payload: { finalMessageId: messageId('00000000-0000-7000-8000-0000000000aa'), artifacts: [] },
+    };
+    expect(renderEvent(ev)?.kind).toBe('run_terminal');
+  });
+
+  it('agent.run.failed → run_terminal{failed} with reason in detail', () => {
+    const ev: AgentEvent = {
+      kind: 'agent.run.failed',
+      payload: { reason: 'rate_limited', retryEligible: true },
+    };
+    const out = renderEvent(ev);
+    expect(out?.kind).toBe('run_terminal');
+    if (out?.kind === 'run_terminal') {
+      expect(out.status).toBe('failed');
+      expect(out.detail).toContain('rate_limited');
+    }
+  });
+
+  it('observability-only events return null (no thread spam)', () => {
+    void userId;
+    void sessionId;
+    const skipKinds: AgentEvent[] = [
+      { kind: 'agent.turn.started', payload: { turnIndex: 0 } },
+      { kind: 'agent.message.token', payload: { turnIndex: 0, delta: 'hi' } },
+      { kind: 'agent.tool.called', payload: { toolCallId: 'c', tool: 'bash', argsSummary: '{}' } },
+      {
+        kind: 'agent.run.cost_update',
+        payload: { totalUsd: 0, tokensIn: 1, tokensOut: 1, sandboxSeconds: 0 },
+      },
+      { kind: 'agent.run.warning', payload: { reason: 'slow', retryEligible: false } },
+    ];
+    for (const ev of skipKinds) {
+      expect(renderEvent(ev), `${ev.kind} should not render to a thread post`).toBeNull();
+    }
+  });
+});

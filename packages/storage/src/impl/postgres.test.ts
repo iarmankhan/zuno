@@ -27,7 +27,8 @@ describe('Postgres Storage', () => {
          VALUES
            ('00000000-0000-7000-8000-000000000001', 'Test Org A', 'test-org-a', now()),
            ('00000000-0000-7000-8000-000000000a01', 'Secrets Org A', 'secrets-org-a', now()),
-           ('00000000-0000-7000-8000-000000000a02', 'Secrets Org B', 'secrets-org-b', now())
+           ('00000000-0000-7000-8000-000000000a02', 'Secrets Org B', 'secrets-org-b', now()),
+           ('00000000-0000-7000-8000-000000000401', 'Chat Threads Org', 'chat-threads-org', now())
          ON CONFLICT ("id") DO NOTHING`,
       );
       await seedPool.query(
@@ -36,7 +37,8 @@ describe('Postgres Storage', () => {
            ('00000000-0000-7000-8000-000000000002', 'Test User Conformance', 'conformance@zuno.local', true, now(), now()),
            ('00000000-0000-7000-8000-000000000010', 'Test User A', 'a@zuno.local', true, now(), now()),
            ('00000000-0000-7000-8000-000000000011', 'Test User B', 'b@zuno.local', true, now(), now()),
-           ('00000000-0000-7000-8000-000000000a10', 'Secrets User A', 'secrets-a@zuno.local', true, now(), now())
+           ('00000000-0000-7000-8000-000000000a10', 'Secrets User A', 'secrets-a@zuno.local', true, now(), now()),
+           ('00000000-0000-7000-8000-000000000402', 'Chat Threads User', 'chat-threads@zuno.local', true, now(), now())
          ON CONFLICT ("id") DO NOTHING`,
       );
     } finally {
@@ -60,7 +62,7 @@ describe('Postgres Storage', () => {
           const truncatePool = new Pool({ connectionString });
           try {
             await truncatePool.query(
-              'TRUNCATE agent_sessions, messages, tasks, events, workspaces, working_copies, user_memory_entries, org_memory_entries, org_memory_drafts, org_secrets CASCADE',
+              'TRUNCATE agent_sessions, messages, tasks, events, workspaces, working_copies, user_memory_entries, org_memory_entries, org_memory_drafts, org_secrets, chat_thread_session_map CASCADE',
             );
           } finally {
             await truncatePool.end();

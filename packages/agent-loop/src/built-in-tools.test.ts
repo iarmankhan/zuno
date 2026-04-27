@@ -86,6 +86,8 @@ function makeStubStorage(): Storage {
     listOrgSecretNames: reject('listOrgSecretNames'),
     removeOrgSecret: reject('removeOrgSecret'),
     incrementMemoryHits: reject('incrementMemoryHits'),
+    mapThread: reject('mapThread'),
+    getSessionForThread: reject('getSessionForThread'),
     transaction: reject('transaction'),
     close: () => Promise.resolve(),
   };

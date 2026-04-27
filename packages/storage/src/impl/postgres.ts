@@ -871,6 +871,46 @@ function makeStorage(executor: Executor, encryptionKey: Buffer | null): Storage 
       }
     },
 
+    async mapThread(input): Promise<Result<void, StorageError>> {
+      try {
+        await exec(
+          executor,
+          `INSERT INTO chat_thread_session_map (platform, thread_id, session_id)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (platform, thread_id)
+           DO UPDATE SET session_id = EXCLUDED.session_id, created_at = now()`,
+          [input.platform, input.threadId, input.sessionId],
+        );
+        return ok(undefined);
+      } catch (e) {
+        return err(unavailable(e));
+      }
+    },
+
+    async getSessionForThread(platform, threadId): Promise<Result<SessionId, StorageError>> {
+      try {
+        const result = await exec(
+          executor,
+          `SELECT session_id FROM chat_thread_session_map WHERE platform = $1 AND thread_id = $2`,
+          [platform, threadId],
+        );
+        const row = result.rows[0];
+        if (row === undefined || typeof row !== 'object' || row === null) {
+          return err({ kind: 'not_found', resource: 'chat_thread_session_map', id: `${platform}:${threadId}` });
+        }
+        if (!('session_id' in row)) {
+          return err({ kind: 'unavailable', reason: 'session_id missing from row' });
+        }
+        const value = row.session_id;
+        if (typeof value !== 'string') {
+          return err({ kind: 'unavailable', reason: 'session_id is not a string' });
+        }
+        return ok(sessionIdBrand(value));
+      } catch (e) {
+        return err(unavailable(e));
+      }
+    },
+
     async appendMemoryDraft(
       input: AppendMemoryDraftInput,
     ): Promise<Result<MemoryDraft, StorageError>> {

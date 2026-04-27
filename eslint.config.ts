@@ -54,6 +54,21 @@ export default tseslint.config(
     },
   },
   {
+    files: ['apps/chat-bot/src/state-adapter.ts'],
+    rules: {
+      // Third-party-interface impedance match. The Vercel `chat` SDK's
+      // `StateAdapter.get<T>(key)` / `set<T>` / `getList<T>` are
+      // generic-parameterized — callers pick T, impls store unknown.
+      // Type-erased Map storage cannot satisfy that contract without
+      // an `as` cast, and matching the interface's generic signature
+      // means our implementation declares <T> even though it doesn't
+      // narrow T at the impl site. Scoped override applies only to
+      // the in-memory adapter file.
+      '@typescript-eslint/consistent-type-assertions': 'off',
+      '@typescript-eslint/no-unnecessary-type-parameters': 'off',
+    },
+  },
+  {
     plugins: {
       boundaries,
       zuno: zunoBoundaries,

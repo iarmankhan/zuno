@@ -313,6 +313,29 @@ export interface Storage {
    */
   incrementMemoryHits(ids: readonly MemoryEntryId[]): Promise<Result<void, StorageError>>;
 
+  /**
+   * Map a chat-platform thread (Slack thread_ts, Teams reply chain id,
+   * Discord thread id, etc.) to an agent session. Idempotent — calling
+   * twice with the same `(platform, threadId)` overwrites the prior
+   * mapping (a thread can be reused across sessions if the prior one
+   * ended). Used by `apps/chat-bot` (#32) to route inbound replies into
+   * the right run and render outbound events back into the right thread.
+   */
+  mapThread(input: {
+    readonly platform: 'slack' | 'teams' | 'discord';
+    readonly threadId: string;
+    readonly sessionId: SessionId;
+  }): Promise<Result<void, StorageError>>;
+  /**
+   * Resolve a thread back to its session. Returns `not_found` when the
+   * thread isn't mapped — caller treats that as "this is a fresh thread,
+   * spin a new session".
+   */
+  getSessionForThread(
+    platform: 'slack' | 'teams' | 'discord',
+    threadId: string,
+  ): Promise<Result<SessionId, StorageError>>;
+
   transaction<T>(fn: (tx: Storage) => Promise<Result<T, StorageError>>): Promise<Result<T, StorageError>>;
 
   // Lifecycle: release any held resources (DB pool, etc.). Idempotent.

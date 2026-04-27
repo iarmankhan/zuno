@@ -1,0 +1,181 @@
+// apps/chat-bot — Slack surface for Zuno.
+//
+// First slice ships the wiring + the inbound message path:
+//   1. Slack webhook → Vercel Chat SDK → onNewMention / subscribed handler
+//   2. New thread → POST /agent/runs → chat_thread_session_map
+//   3. Reply in thread → POST /agent/runs/:id/messages
+//   4. Background per-thread bridge subscribes to Storage events and
+//      posts back to the thread via @zuno/chat-bot-glue
+//
+// Real Slack workspace credentials don't ship with the repo; the smoke
+// test path is gated behind a future RUN_REAL_SLACK=1 env flag (mirror
+// of the Daytona vendor gate). The wiring below is verified to type-check
+// + boot; the actual hello-world round-trip lands when Slack creds are in
+// hand.
+
+import { serve } from '@hono/node-server';
+import { Chat } from 'chat';
+import { createSlackAdapter } from '@chat-adapter/slack';
+import { Hono } from 'hono';
+import { createPostgresStorage } from '@zuno/storage';
+import {
+  bridgeAgentEventsToThread,
+  type ThreadPost,
+} from '@zuno/chat-bot-glue';
+import { sessionId as brandSessionId } from '@zuno/shared';
+import { loadEnv } from './env.js';
+import { GatewayClient } from './gateway-client.js';
+import { createInMemoryStateAdapter } from './state-adapter.js';
+
+const env = loadEnv();
+
+const storage = createPostgresStorage({
+  connectionString: env.DATABASE_URL,
+  ...(env.ZUNO_SECRET_ENCRYPTION_KEY !== undefined
+    ? { secretEncryptionKey: env.ZUNO_SECRET_ENCRYPTION_KEY }
+    : {}),
+});
+
+const gateway = new GatewayClient({
+  baseUrl: env.GATEWAY_URL,
+  serviceAccountToken: env.GATEWAY_SERVICE_ACCOUNT_TOKEN,
+});
+
+const slack = createSlackAdapter({
+  botToken: env.SLACK_BOT_TOKEN,
+  signingSecret: env.SLACK_SIGNING_SECRET,
+  ...(env.SLACK_CLIENT_ID !== undefined ? { clientId: env.SLACK_CLIENT_ID } : {}),
+  ...(env.SLACK_CLIENT_SECRET !== undefined ? { clientSecret: env.SLACK_CLIENT_SECRET } : {}),
+});
+
+const chat = new Chat({
+  adapters: { slack },
+  state: createInMemoryStateAdapter(),
+  userName: 'zuno',
+  // Hours-long sessions: the Chat SDK's default dedupeTtlMs is too short
+  // for our run lifetime; lift to 6h so retries from Slack on long-tail
+  // events don't double-process.
+  dedupeTtlMs: 6 * 60 * 60 * 1000,
+});
+
+// Inbound: first @-mention in a channel = new run.
+chat.onNewMention(async (thread, message) => {
+  const promptText = message.text.trim();
+  if (promptText.length === 0) {
+    await thread.post('Got an empty mention. Send a task prompt as the message body.');
+    return;
+  }
+
+  const created = await gateway.createRun({ prompt: promptText });
+  const map = await storage.mapThread({
+    platform: 'slack',
+    threadId: thread.id,
+    sessionId: brandSessionId(created.sessionId),
+  });
+  if (!map.isOk()) {
+    await thread.post(`Failed to map thread → session: ${JSON.stringify(map.error)}`);
+    return;
+  }
+
+  await thread.subscribe();
+  await thread.post(`▶ Started run \`${created.sessionId}\`. Live updates here.`);
+  startBridge(thread.id, brandSessionId(created.sessionId), (post) => threadPostToSlack(thread, post));
+});
+
+// Inbound: reply in an already-mapped thread = follow-up message.
+chat.onSubscribedMessage(async (thread, message) => {
+  const lookup = await storage.getSessionForThread('slack', thread.id);
+  if (!lookup.isOk()) {
+    await thread.post(`Couldn't find a session for this thread (${lookup.error.kind}).`);
+    return;
+  }
+  await gateway.postMessage({ sessionId: String(lookup.value), content: message.text });
+});
+
+// One bridge per (sessionId × thread). The bridge subscribes to
+// Storage.subscribeEvents and posts each rendered ThreadPost via the
+// caller's poster. Crashes don't propagate — the bridge logs and exits;
+// a future watchdog can restart it with `after` set to the last seen
+// sequence.
+const liveBridges = new Set<string>();
+
+function startBridge(
+  threadId: string,
+  sessionIdValue: ReturnType<typeof brandSessionId>,
+  post: (out: ThreadPost) => Promise<void>,
+): void {
+  const key = `slack:${threadId}:${String(sessionIdValue)}`;
+  if (liveBridges.has(key)) return;
+  liveBridges.add(key);
+  void (async () => {
+    try {
+      await bridgeAgentEventsToThread({
+        storage,
+        sessionId: sessionIdValue,
+        post,
+        logger: {
+          warn: (m) => {
+            console.warn(`[bridge ${key}]`, m);
+          },
+        },
+      });
+    } catch (e) {
+      console.error(`[bridge ${key}] crashed:`, e);
+    } finally {
+      liveBridges.delete(key);
+    }
+  })();
+}
+
+interface ThreadLike {
+  post(message: string): Promise<unknown>;
+}
+
+async function threadPostToSlack(thread: ThreadLike, post: ThreadPost): Promise<void> {
+  switch (post.kind) {
+    case 'text':
+      await thread.post(post.text);
+      return;
+    case 'tool_completed':
+      await thread.post(`🛠 ${post.tool}: ${post.status === 'ok' ? '✓' : '✗'} ${post.summary}`);
+      return;
+    case 'plan_card':
+      // Cards land via the Card primitive; for the M2 first slice we
+      // post a plain-text status. JSX cards are layered on top once the
+      // hello-world round-trip is verified end-to-end.
+      await thread.post(
+        `📋 ${post.planPath} — ${String(post.checkboxesDone)}/${String(post.checkboxesTotal)} done`,
+      );
+      return;
+    case 'run_terminal':
+      await thread.post(`${post.status === 'completed' ? '✅' : '❌'} ${post.detail}`);
+      return;
+  }
+}
+
+// HTTP surface — Slack's events API is a webhook, so the chat-bot is
+// itself an HTTP service. Hono mirrors the api-gateway's choice; the
+// `/slack/events` route hands the raw request to the Chat SDK's webhook
+// handler.
+const app = new Hono();
+app.get('/healthz', (c) => c.json({ ok: true }));
+app.on(['POST'], '/slack/events', async (c) => {
+  const res = await chat.webhooks.slack(c.req.raw);
+  return res;
+});
+
+const server = serve({ fetch: app.fetch, port: env.PORT });
+console.warn(`zuno chat-bot listening on :${String(env.PORT)}`);
+
+const shutdown = async (sig: string): Promise<void> => {
+  console.warn(`zuno chat-bot received ${sig}; shutting down…`);
+  server.close();
+  await storage.close();
+  process.exit(0);
+};
+process.on('SIGINT', () => {
+  void shutdown('SIGINT');
+});
+process.on('SIGTERM', () => {
+  void shutdown('SIGTERM');
+});
