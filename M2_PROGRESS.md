@@ -213,6 +213,18 @@ Append-only log of M2 ticket completion as Claude Code executes `M2_BREAKDOWN.md
 
 ---
 
+## #30 — memory layer 2a (org-curated admin endpoints)
+
+- **SHAs:** `a3e7d3c`
+- **Status:** done for criteria 1–5; criterion 6 (eviction prefers user-memory before org) deferred along with the rest of #29's eviction policy (both scopes are refuse-when-over today).
+- **Summary:** Three HTTP admin routes on api-gateway: `POST /memory/org`, `GET /memory/org`, `DELETE /memory/org/:id`, all gated on user actor + `org_admin` role via the existing `requireOrgAdmin` helper. Service-account callers get 403. `AppendMemoryInput.createdBy?: UserId` lands the audit field on `org_memory_entries.created_by_user_id`. Provider's render path already prepends org entries before user entries (landed in #29); this ticket just feeds it admin-curated content. 4-spec integration suite under `tests/e2e/src/memory-org-admin.test.ts` (POST→GET round-trip, DELETE flow, non-admin 403, empty-content 400).
+- **Flags for review:**
+  - **Read endpoint is admin-gated.** Exposing org-memory contents to non-admin members is a judgement call (the `<memory-context>` block already does, indirectly). Tightened to admin-only until product reviews; relaxing later is easy.
+  - **Eviction policy still deferred.** When implemented (lowest hit_count + oldest createdAt), the policy MUST prefer user-memory entries before org — org is authoritative. The user/org segregation in storage makes that a mechanical addition.
+  - **Layer 2b drafts queue is M3.** `org_memory_drafts` table + `appendMemoryDraft` were landed in #21; the promotion review UI / API is M3.
+
+---
+
 ## #37 — compaction full (platform pieces; UI deferred to #34)
 
 - **SHAs:** `a46d488`
