@@ -199,6 +199,20 @@ Append-only log of M2 ticket completion as Claude Code executes `M2_BREAKDOWN.md
 
 ---
 
+## #29 — memory layer 1 (user prefs, Hermes-pattern frozen snapshot)
+
+- **SHAs:** `af9cadf`
+- **Status:** done for the platform half (criteria 1–5); criterion 6 (memory tool integration test driven by the full agent loop) deferred — overlaps with #48 eval-runner-driven tests; the boundary test suite already exercises the same surfaces.
+- **Summary:** Replaces the M1 empty-string stub. Real `MemoryProvider` backed by `user_memory_entries` + `org_memory_entries`. `MemoryScope` gained `sessionId`; the provider caches the rendered `<memory-context>` block per-session so the prefix cache survives mid-session writes. `memory` tool exposes add | read | remove with target user | org. Threat scan on add (Hermes pattern set already in `packages/memory/src/threat-patterns.ts`). Char budget refuse-when-over (1500 user / 4000 org defaults). `read` bumps `hit_count` fire-and-forget for the future eviction policy. Migration 0007 adds the `hit_count` column to both memory tables (defaults 0). 7-spec integration suite against a real Postgres testcontainer; agent loop now calls `buildSystemPromptBlock` every turn (cached) + merges `memory.toolDefinitions()` with built-in tools.
+- **Flags for review:**
+  - **Eviction is refuse-when-over, not by-fitness.** The schema's `hit_count` column is wired; the actual eviction policy (lowest hit_count first, then oldest createdAt) is a follow-up. This is a deliberate simplification: shipping eviction without enough behavioral signal to validate the fitness function would be premature optimization.
+  - **`target=org` is permissive in M2.** Layer 2a (#30) tightens the role check to require `actor.role === 'org_admin'`. Layer 1 ships permissive so the seed corpus + memory-eval tests don't need a real org-admin actor.
+  - **Cross-package boundary rule.** Memory's integration test imports `@zuno/storage` (runtime), which the `no-cross-plugin-impl-import` rule forbids in `packages/memory/src/impl/`. Tests live at `packages/memory/test/` (outside the impl dir) so the rule still bites real code while integration tests can wire real storage. The test package's tsconfig was widened to include `test/**/*`.
+  - **Acceptance criterion 6 deferred.** "Agent calls memory({add, target: user})..." needs the full loop with a real model. That overlaps with #48's eval runner driving the loop end-to-end against the model — wire the test there once the eval runner takes Anthropic credentials.
+  - **`syncTurn` + `prefetch` remain stubs.** Layer 1 has no semantic-search prefetch; Layer 2's promoted-draft pipeline lives in `syncTurn` for #30.
+
+---
+
 ## #37 — compaction full (platform pieces; UI deferred to #34)
 
 - **SHAs:** `a46d488`
