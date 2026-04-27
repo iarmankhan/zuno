@@ -137,6 +137,12 @@ export interface AppendMemoryInput {
   readonly userId: UserId | null;
   readonly content: string;
   readonly source: MemoryEntry['source'];
+  /**
+   * The actor who performed the write. Only persisted for ORG-scope
+   * entries (`userId === null`) — for user entries the userId IS the
+   * author. When set on a user-scope write the value is ignored.
+   */
+  readonly createdBy?: UserId;
 }
 
 export interface MemoryDraft {

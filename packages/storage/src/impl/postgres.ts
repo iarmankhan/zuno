@@ -780,9 +780,16 @@ function makeStorage(executor: Executor, encryptionKey: Buffer | null): Storage 
         try {
           const result = await exec(
             executor,
-            `INSERT INTO org_memory_entries (id, org_id, content, char_count, source)
-             VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-            [newId(), input.orgId, input.content, charCount, input.source],
+            `INSERT INTO org_memory_entries (id, org_id, content, char_count, source, created_by_user_id)
+             VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+            [
+              newId(),
+              input.orgId,
+              input.content,
+              charCount,
+              input.source,
+              input.createdBy ?? null,
+            ],
           );
           const row = result.rows[0];
           if (row === undefined) return err({ kind: 'unavailable', reason: 'insert returned no row' });

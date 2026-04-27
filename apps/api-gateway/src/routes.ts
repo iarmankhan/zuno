@@ -9,6 +9,7 @@ import {
 } from '@zuno/auth';
 import {
   eventSequence,
+  memoryEntryId as brandMemoryEntryId,
   orgId,
   sessionId as brandSessionId,
   userId,
@@ -87,6 +88,12 @@ const SetSecretRequest = z
 const RemoveSecretRequest = z
   .object({
     name: z.string().min(1),
+  })
+  .strict();
+
+const PostOrgMemoryRequest = z
+  .object({
+    content: z.string().min(1).max(2000),
   })
   .strict();
 
@@ -308,6 +315,69 @@ export function buildRoutes(deps: RouteDeps): Hono {
       );
     }
     const r = await deps.storage.removeOrgSecret(guard.auth.orgId, parsed.data.name);
+    if (!r.isOk()) return storageErrorResponse(c, r.error);
+    return c.json({ ok: true });
+  });
+
+  // Org-curated memory (Layer 2a, #30). Org-admin-only writes; the rendered
+  // <memory-context> block in every session's system prompt picks these up
+  // via the MemoryProvider's frozen-snapshot path. Read endpoint is also
+  // admin-gated for now — exposing org-memory contents to non-admins is a
+  // judgement call (the prompt block already does, indirectly), but the
+  // structured list with audit fields is admin-only until product reviews.
+  app.post('/memory/org', async (c) => {
+    const authResult = await requireAuth(c, deps.authCfg);
+    if (authResult instanceof Response) return authResult;
+    const guard = requireOrgAdmin(authResult);
+    if (!guard.ok) return c.json(guard.body, guard.status);
+
+    const body: unknown = await c.req.json().catch(() => null);
+    const parsed = PostOrgMemoryRequest.safeParse(body);
+    if (!parsed.success) {
+      return c.json(
+        { error: 'invalid_input', reason: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') },
+        400,
+      );
+    }
+    const r = await deps.storage.appendMemory({
+      orgId: guard.auth.orgId,
+      userId: null,
+      content: parsed.data.content,
+      source: 'admin',
+      createdBy: guard.auth.userId,
+    });
+    if (!r.isOk()) return storageErrorResponse(c, r.error);
+    return c.json({ id: r.value.id, charCount: r.value.charCount });
+  });
+
+  app.get('/memory/org', async (c) => {
+    const authResult = await requireAuth(c, deps.authCfg);
+    if (authResult instanceof Response) return authResult;
+    const guard = requireOrgAdmin(authResult);
+    if (!guard.ok) return c.json(guard.body, guard.status);
+
+    const r = await deps.storage.listOrgMemory(guard.auth.orgId);
+    if (!r.isOk()) return storageErrorResponse(c, r.error);
+    return c.json({
+      entries: r.value.map((e) => ({
+        id: e.id,
+        content: e.content,
+        charCount: e.charCount,
+        source: e.source,
+        hitCount: e.hitCount,
+        createdAt: e.createdAt,
+        updatedAt: e.updatedAt,
+      })),
+    });
+  });
+
+  app.delete('/memory/org/:id', async (c) => {
+    const authResult = await requireAuth(c, deps.authCfg);
+    if (authResult instanceof Response) return authResult;
+    const guard = requireOrgAdmin(authResult);
+    if (!guard.ok) return c.json(guard.body, guard.status);
+
+    const r = await deps.storage.removeMemory(brandMemoryEntryId(c.req.param('id')));
     if (!r.isOk()) return storageErrorResponse(c, r.error);
     return c.json({ ok: true });
   });
