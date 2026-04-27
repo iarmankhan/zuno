@@ -127,3 +127,59 @@ Append-only log of M2 ticket completion as Claude Code executes `M2_BREAKDOWN.md
   - **Vertex auth fallback to ADC** works when `GCP_SERVICE_ACCOUNT_KEY` is unset (via google-auth-library defaults). Verified by the unit test passing without a key.
 
 ---
+
+## #47 — org-secrets + strict env passthrough
+
+- **SHAs:** `9c28539`
+- **Status:** done
+- **Summary:** Encrypted `org_secrets` table (AES-256-GCM, key from `ZUNO_SECRET_ENCRYPTION_KEY` as 64 hex chars; wire format `iv(12) || ct || tag(16)` as bytea), with soft-delete via `deleted_at` and a partial index on active rows. Four storage methods (`setOrgSecret`, `getOrgSecrets`, `listOrgSecretNames`, `removeOrgSecret`) plus 15-spec conformance suite. Three admin endpoints `POST/GET/DELETE /api/secrets` gated on user actor + `org_admin` role; api-key callers rejected (secret rotation is a human concern); orgId is read from the identity, never the request body. New `SANDBOX_ENV_PASSTHROUGH` env var is a strict allowlist — only listed names forward into the sandbox. `provisionForSession` merges `{ ...passthrough, ...orgSecrets }` (DB wins on collision) into `sandbox.createWorkingCopy({ env })`. Integration test in `tests/e2e/secrets-passthrough.test.ts` proves DATABASE_URL / BETTER_AUTH_SECRET / MODEL_API_KEY do NOT reach the sandbox while listed allowlist + org secrets do. Storage conformance now 64 specs total. 236 tests across 13 packages.
+- **Flags for review:**
+  - **Encryption-key absence is fail-soft, not fail-closed.** When `ZUNO_SECRET_ENCRYPTION_KEY` isn't configured, `getOrgSecrets` returns `unavailable` and `provisionForSession` falls back to passthrough-only env. That matches "host operator chose not to enable secrets" semantics; production deployments that need secrets must set the key explicitly.
+  - **Name validation is enforced at TWO boundaries.** API-side Zod regex + storage-side defense-in-depth. The regex `^[A-Z][A-Z0-9_]{0,63}$` (POSIX env-var-shaped, ≤64 chars) is shared.
+  - **Hooks misfire `PrismaNeon expects a connection config object`** every edit touching `new Pool(...)`. Project uses raw `pg`. Documented and ignored consistently.
+
+---
+
+## FOLLOW_UPS thin-harness audit — provider model factories out of @zuno/agent-loop
+
+- **SHAs:** `bc6c34b`
+- **Status:** done (NOT a numbered M2 ticket — preemptive cleanup from `FOLLOW_UPS.md` triggered after #47)
+- **Summary:** `createAnthropicModel` / `createAnthropicVertexModel` / `createGeminiVertexModel` / `createOpenAIModel` moved from `packages/agent-loop/src/model.ts` to `apps/api-gateway/src/model-factories.ts` (composition root). `@zuno/agent-loop` package.json drops `@ai-sdk/anthropic`, `@ai-sdk/google-vertex`, `@ai-sdk/openai`; keeps `@ai-sdk/provider` (types) + `ai`. Provider-factory shape tests move with the code; agent-loop's `model.test.ts` keeps the mock-model retry/classifier tests. Adding a fifth provider no longer requires a change to the harness.
+- **Flags for review:**
+  - **Composition root is the right home until a SECOND consumer needs the factories.** When that happens (e.g. a worker app outside the gateway), lift to `@zuno/model-factories`. Until then, keeping them in `apps/api-gateway` avoids inventing a package for one consumer.
+
+---
+
+## Preemptive refactor — extract stream-error + message-parts modules
+
+- **SHAs:** `39023b5`
+- **Status:** done (NOT a numbered M2 ticket — LOC-headroom refactor against the 500-line `loop.ts` budget)
+- **Summary:** `classifyStreamError` / `isRetryable` / `markFailed` extracted to `stream-error.ts` (cohesive concern: turn a model/stream error into a classified failure and persist it). `buildAssistantParts` / `partsAfterToolResult` / `PendingToolCall` extracted to `message-parts.ts` (UIMessagePart shape transforms, not dispatch orchestration). `loop-dispatch.ts` keeps only the dispatch loop + summarize helpers. `loop.ts` 407 → 359 LOC. Public re-export of `classifyStreamError` preserved through `loop.ts` so `@zuno/agent-loop`'s `index.ts` import path didn't change.
+- **Flags for review:**
+  - **Drive-by extraction, no behavior change.** All 25 prior compaction + loop tests stayed green. Future loop additions (#37 split events, #29/#30 memory) get headroom.
+
+---
+
+## #25-26 — Daytona fitness + adapter ship (combined)
+
+- **SHAs:** `0229ddc`
+- **Status:** done (all 17 sandbox conformance specs pass against the real Daytona Cloud API)
+- **Summary:** New package `@zuno/sandbox-daytona`. Production sandbox driver going forward; `@zuno/sandbox-local-docker` stays for self-host dev/test. Maps Sandbox interface onto Daytona Cloud's TypeScript SDK (`@daytonaio/sdk`). Key plumbing: `/workspace` forced as cwd via `mkdir -p` immediately after sandbox start; `exec` wraps user's command in a bash harness (subshell so `exit N` terminates only the subshell, then split stdout/stderr via temp files + sentinel + EC marker, wrapper itself always exits 0 so the SDK doesn't truncate captured output); AbortSignal races executeCommand to surface caller-driven cancellation as `timeout`; `fetchHttp` runs `curl -s -i -L` inside the sandbox with a CR/LF-tolerant response parser; `pause`/`resume` no-ops today (ephemeral sandboxes race with daytona stop/start). `SANDBOX_KIND=daytona` is now a valid env value; compose picks the adapter; new env vars `DAYTONA_API_KEY` (required), `DAYTONA_API_URL`, `DAYTONA_NETWORK_ALLOWLIST`. Conformance gated by `RUN_REAL_VENDOR=1` + `DAYTONA_API_KEY`. Fitness measurements + decision in `docs/sandbox-daytona-fitness.md`; integration setup at `docs/integrations/daytona.md`. P95 working-copy create ~4.3s, well under the 15s hard-fail threshold.
+- **Flags for review:**
+  - **Per-`(org)` warm base deferred.** Each `createWorkingCopy` is from-image; sub-second working-copy creation requires wiring a Daytona snapshot per `orgId`. Not load-bearing for M2/M3 with current latency.
+  - **Network policy conformance is partial.** `networkBlockAll: true` + `networkAllowList` is plumbed through to `daytona.create`; the existing 17-spec suite doesn't exercise denial of an unlisted target. Manual verification confirmed denial; an automated network-policy sub-suite is a follow-up.
+  - **`pause`/`resume` are no-ops.** Daytona's stop/start is unreliable on ephemeral sandboxes; once long-running tasks land on non-ephemeral sandboxes, wire the real stop/start.
+
+---
+
+## #37 — compaction full (platform pieces; UI deferred to #34)
+
+- **SHAs:** `a46d488`
+- **Status:** done for the platform half; UI fork-badge work (acceptance criteria 4) deferred to #34 web-dashboard.
+- **Summary:** New `TokenAdapter` interface in `@zuno/agent-loop` (`count(messages)` + `contextWindowTokens`) plus `heuristicTokenAdapter()` fallback. Threaded through `AgentLoopDeps.tokenAdapter` → loop → `compactIfNeeded`. Real tokenizer factory at the composition root (`apps/api-gateway/src/token-adapter-factory.ts`): tiktoken `cl100k_base` for Anthropic + OpenAI (close-enough for Claude at the threshold's accuracy), heuristic for Vertex. Per-model `MODEL_CONTEXT_WINDOWS` registry — Claude Sonnet/Opus 4 (200k), GPT-4o (128k), Gemini 1.5/2.0 (1M+). New `agent.run.split` event end-to-end (shared union + zod schema + storage mapper); loop emits it after `splitSession` succeeds, before flipping the parent to `completed`. 200-turn soak test asserts ≥2 compactions + ≥1 split fire and the summary text round-trips, plus companion no-change + heuristic-fallback tests. agent-loop test count 63 → 66.
+- **Flags for review:**
+  - **Vertex tokenizer is heuristic-only.** The Vertex `count-tokens` API would give exact counts but requires a synchronous network call per turn; held until first dogfooding session shows the heuristic is biting.
+  - **TIKTOKEN_MODELS list will drift.** `js-tiktoken` adds new model ids over time. Refresh the static list in `token-adapter-factory.ts` when bumping the dep, or unknown OpenAI ids will silently route to cl100k_base.
+  - **Acceptance criteria 4 (dashboard fork badge) is NOT in this commit.** Held until #34 lands; the `agent.run.split` event is already persisted so the dashboard just needs to read it.
+
+---
