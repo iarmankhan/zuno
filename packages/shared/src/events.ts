@@ -75,6 +75,14 @@ export type AgentEvent =
       readonly payload: { readonly finalMessageId: MessageId; readonly artifacts: readonly string[] };
     }
   | {
+      readonly kind: 'agent.run.split';
+      readonly payload: {
+        readonly parentSessionId: SessionId;
+        readonly childSessionId: SessionId;
+        readonly summary: string;
+      };
+    }
+  | {
       readonly kind: 'agent.run.failed';
       readonly payload: { readonly reason: FailureReason; readonly retryEligible: boolean };
     };

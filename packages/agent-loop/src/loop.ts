@@ -106,7 +106,12 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
 
       const ac = new AbortController();
       const rawMessages = await loadCoreMessages(deps.storage, input.sessionId);
-      const compaction = await compactIfNeeded(deps.model, rawMessages, {}, ac.signal);
+      const compaction = await compactIfNeeded(
+        deps.model,
+        rawMessages,
+        deps.tokenAdapter !== undefined ? { tokenAdapter: deps.tokenAdapter } : {},
+        ac.signal,
+      );
 
       if (compaction.kind === 'split_required') {
         const split = await splitSession({
@@ -126,6 +131,17 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
             budget: budget.snapshot(),
           });
         }
+        await deps.storage.appendEvent({
+          sessionId: input.sessionId,
+          event: {
+            kind: 'agent.run.split',
+            payload: {
+              parentSessionId: input.sessionId,
+              childSessionId: split.value.newSessionId,
+              summary: compaction.summary,
+            },
+          },
+        });
         await deps.storage.updateSessionState(input.sessionId, { kind: 'completed' });
         return ok({
           outcome: { kind: 'split', newSessionId: split.value.newSessionId },

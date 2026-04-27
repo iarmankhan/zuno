@@ -109,6 +109,14 @@ export const AgentEventSchema = z.discriminatedUnion('kind', [
     payload: z.object({ finalMessageId: z.string(), artifacts: z.array(z.string()) }),
   }),
   z.object({
+    kind: z.literal('agent.run.split'),
+    payload: z.object({
+      parentSessionId: z.string(),
+      childSessionId: z.string(),
+      summary: z.string(),
+    }),
+  }),
+  z.object({
     kind: z.literal('agent.run.failed'),
     payload: z.object({ reason: FailureReasonSchema, retryEligible: z.boolean() }),
   }),
@@ -232,6 +240,15 @@ function toAgentEvent(e: ZodAgentEvent): AgentEvent {
         payload: {
           finalMessageId: messageId(e.payload.finalMessageId),
           artifacts: [...e.payload.artifacts],
+        },
+      };
+    case 'agent.run.split':
+      return {
+        kind: 'agent.run.split',
+        payload: {
+          parentSessionId: sessionId(e.payload.parentSessionId),
+          childSessionId: sessionId(e.payload.childSessionId),
+          summary: e.payload.summary,
         },
       };
     case 'agent.run.failed':

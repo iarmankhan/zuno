@@ -18,3 +18,8 @@ export {
   type GenerateOnceOpts,
   type GenerateOnceResult,
 } from './model.js';
+export {
+  estimateMessageTokensHeuristic,
+  heuristicTokenAdapter,
+  type TokenAdapter,
+} from './token-adapter.js';

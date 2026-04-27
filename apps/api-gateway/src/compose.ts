@@ -5,6 +5,7 @@ import {
   createGeminiVertexModel,
   createOpenAIModel,
 } from './model-factories.js';
+import { createTokenAdapter } from './token-adapter-factory.js';
 import { createBetterAuthInstance, type BetterAuthInstance } from '@zuno/auth';
 import { createBuiltinMemory } from '@zuno/memory';
 import { createDockerSandbox } from '@zuno/sandbox-local-docker';
@@ -54,7 +55,8 @@ export function compose(env: Env): Composed {
     repoSkillsRoot: '.zuno/skills',
   });
   const model = composeModel(env);
-  const agentLoop = createAgentLoop({ storage, sandbox, memory, skills, model });
+  const tokenAdapter = createTokenAdapter(env.MODEL_PROVIDER, env.MODEL_ID);
+  const agentLoop = createAgentLoop({ storage, sandbox, memory, skills, model, tokenAdapter });
   const betterAuth = createBetterAuthInstance({
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,

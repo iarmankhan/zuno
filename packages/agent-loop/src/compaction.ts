@@ -3,6 +3,11 @@ import type { CoreMessage, LanguageModelV1 } from 'ai';
 import type { Session, Storage } from '@zuno/storage/interface';
 import type { SessionId } from '@zuno/shared';
 import { generateOnce } from './model.js';
+import {
+  estimateMessageTokensHeuristic,
+  heuristicTokenAdapter,
+  type TokenAdapter,
+} from './token-adapter.js';
 
 export const COMPACTION_THRESHOLD = 0.75;
 export const RECENT_MESSAGES_KEPT = 20;
@@ -32,39 +37,20 @@ export function decideCompaction(currentTokens: number, maxTokens: number): Comp
 }
 
 /**
- * Heuristic token estimator. We don't ship a tokenizer in M1; the AI SDK
- * doesn't expose one for the active model either. ~4 chars per token is a
- * decent first-order estimate for English + code; the threshold has slack to
- * absorb the inaccuracy.
+ * Re-export of the heuristic estimator. Kept for back-compat — new code
+ * should pass a `TokenAdapter` via `CompactionLimits.tokenAdapter` and
+ * call `tokenAdapter.count(messages)`.
  */
-export function estimateMessageTokens(messages: readonly CoreMessage[]): number {
-  let total = 0;
-  for (const m of messages) {
-    if (typeof m.content === 'string') {
-      total += approxTokens(m.content);
-    } else {
-      for (const part of m.content) {
-        if ('text' in part && typeof part.text === 'string') {
-          total += approxTokens(part.text);
-        } else {
-          try {
-            total += approxTokens(JSON.stringify(part));
-          } catch {
-            total += 50;
-          }
-        }
-      }
-    }
-    total += 4;
-  }
-  return total;
-}
-
-function approxTokens(s: string): number {
-  return Math.ceil(s.length / 4);
-}
+export const estimateMessageTokens = estimateMessageTokensHeuristic;
 
 export interface CompactionLimits {
+  /**
+   * Source of token counts + the active model's context window. When unset,
+   * a heuristic adapter (4 chars/token, 200k window) is used. The
+   * composition root is responsible for plugging a real tokenizer here.
+   */
+  readonly tokenAdapter?: TokenAdapter;
+  /** Override the adapter's context window. Mostly useful in tests. */
   readonly contextWindowTokens?: number;
   readonly recentMessagesKept?: number;
   readonly threshold?: number;
@@ -98,10 +84,11 @@ export async function compactIfNeeded(
 ): Promise<CompactionOutcome> {
   const recentN = limits.recentMessagesKept ?? RECENT_MESSAGES_KEPT;
   const threshold = limits.threshold ?? COMPACTION_THRESHOLD;
-  const ctxTokens = limits.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS;
+  const adapter = limits.tokenAdapter ?? heuristicTokenAdapter();
+  const ctxTokens = limits.contextWindowTokens ?? adapter.contextWindowTokens;
   const limit = ctxTokens * threshold;
 
-  const tokens = estimateMessageTokens(messages);
+  const tokens = adapter.count(messages);
   if (tokens < limit) return { kind: 'no_change', messages };
   if (messages.length <= recentN) return { kind: 'no_change', messages };
 
@@ -125,7 +112,7 @@ export async function compactIfNeeded(
   };
   const compactedMessages: CoreMessage[] = [summaryMessage, ...recent];
 
-  if (estimateMessageTokens(compactedMessages) >= limit) {
+  if (adapter.count(compactedMessages) >= limit) {
     return { kind: 'split_required', summary: summary.text, recentMessages: recent };
   }
 
