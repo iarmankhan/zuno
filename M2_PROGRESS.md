@@ -172,6 +172,33 @@ Append-only log of M2 ticket completion as Claude Code executes `M2_BREAKDOWN.md
 
 ---
 
+## #48 — eval corpus + Langfuse + tools/run-evals.ts (Layer 1)
+
+- **SHAs:** `c230ba3` (issue files + breakdown), `49b35d6` (env-loading + test:vendors split), `ab5ad2e` (runner + seed corpus)
+- **Status:** done for the durable artifact (the runner); CI wiring + Langfuse posting deferred per the user's local-only adjustment.
+- **Summary:** Three-commit batch. (1) Files `issues/48` + `issues/49` and bumps `M2_BREAKDOWN` to 27 tickets with a new "Evals (2)" domain. (2) Wires vitest `loadEnv` so `pnpm test:vendors` picks up `DAYTONA_API_KEY` from workspace-root `.env` (Daytona conformance was silently skipping); adds `pnpm test:vendors` opt-in script that bills the vendor; turbo task declares vendor env keys for cache invalidation. (3) Ships `tools/run-evals.ts` — boots clean Postgres + sandbox per task, drives the agent loop end-to-end against `evals/tasks/*`, runs deterministic scorer in the post-task sandbox, aggregates token + cost, writes `evals/runs/<ISO>-<SHA>.json`. Hard `$10` cost cap inside the runner. Seed corpus: `fix-failing-test-js`. Pipeline verified end-to-end (boot → fixture upload → setup.sh → agent → score.sh → summary JSON → exit code).
+- **Flags for review:**
+  - **Langfuse experiment posting deferred.** Original brief lands `dataset_name = "zuno-eval-corpus-v1"` with experiment posts per run. Wiring needs a running Langfuse instance — most local dev setups don't have one. The runner emits everything a thin Langfuse-poster needs; lift on top once a host is configured.
+  - **CI workflow deferred.** Project is local-only today. `.github/workflows/eval.yml` is the next-session-after-CI-exists landing. `pnpm eval:run` is the manual pre-merge check until then.
+  - **Corpus is at 1 task.** Seed proves the pipeline; goal per parent is ≥15 by M2 end, ≥40 by M3 end. Corpus growth is its own ongoing thread — every shipped+fixed regression is an opportunity to add a task.
+  - **Cost rates are Anthropic Sonnet defaults.** `EVAL_COST_PER_M_TOKENS_IN/OUT` env vars override; OpenAI / Vertex callers should set them explicitly.
+  - **Scorer scripts MUST exit 0.** `set -e` plus `out=$(failing-cmd)` aborts before `$?` lands. Documented in `docs/evals.md`.
+  - **`tools/load-env.ts`** is shared between the daytona vitest config (inline duplicate today) and the runner. Future vendor-gated configs should import from it; today only the runner does.
+
+---
+
+## #49 — evalite skill unit-evals (Layer 2) — DEFERRED
+
+- **SHAs:** none (no commit landed)
+- **Status:** **deferred** — two hard blockers identified during exploration.
+- **Summary:** evalite v0.19.0's `traceAISDKModel` adapter requires `LanguageModelV2` (AI SDK v5+); the project is pinned to AI SDK v4 with `LanguageModelV1`. The issue's footnote anticipates this and points at "a hand-rolled Vitest harness with our own wrapAISDKModel that does the same caching." That fallback is feasible (~350 LOC: cache shim, skill-prompt loader, scorer harness, ≥1 example eval) but landing it WITHOUT evalite means writing the cache + replay logic ourselves and then ripping it out the moment the AI SDK v5 migration lands. Net: dual ownership for an indeterminate window.
+- **Flags for review:**
+  - **First blocker:** AI SDK v5 migration (FOLLOW_UPS.md "AI SDK v5 migration"). When that lands, evalite drops in cleanly.
+  - **Second blocker:** `#30` (memory layer 2a). The org-rules `*.eval.ts` in the parent issue's coverage list needs a real Layer 2a memory provider; without it, that single eval is a stub. The other 5 skill evals + `loop.eval.ts` are NOT blocked by #30 — they could ship in a partial first slice — but the v5 mismatch alone is enough to defer.
+  - **Action when unblocked:** install `evalite` + `evalite/ai-sdk` as workspace devDeps; write 5 skill evals + `loop.eval.ts`; wire `pnpm eval` + Turbo task; commit the `.evalite-cache/` manifest. Estimate: 1 focused session.
+
+---
+
 ## #37 — compaction full (platform pieces; UI deferred to #34)
 
 - **SHAs:** `a46d488`
