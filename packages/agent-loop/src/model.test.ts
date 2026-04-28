@@ -1,47 +1,52 @@
 import { describe, expect, it } from 'vitest';
 import { simulateReadableStream } from 'ai';
+import { MockLanguageModelV3 } from 'ai/test';
 import type {
-  LanguageModelV1,
-  LanguageModelV1CallOptions,
-  LanguageModelV1StreamPart,
+  LanguageModelV3,
+  LanguageModelV3StreamPart,
+  LanguageModelV3Usage,
 } from '@ai-sdk/provider';
 import { callModel, generateOnce } from './model.js';
 
 const FAST_RETRY = { maxAttempts: 3, baseDelayMs: 1, maxDelayMs: 5 };
 
-type DoGenerateReturn = Awaited<ReturnType<LanguageModelV1['doGenerate']>>;
-type DoStreamReturn = Awaited<ReturnType<LanguageModelV1['doStream']>>;
+type DoGenerateReturn = Awaited<ReturnType<LanguageModelV3['doGenerate']>>;
+type DoStreamReturn = Awaited<ReturnType<LanguageModelV3['doStream']>>;
 
 interface MockImpl {
-  readonly doGenerate?: (args: LanguageModelV1CallOptions) => Promise<DoGenerateReturn>;
-  readonly doStream?: (args: LanguageModelV1CallOptions) => Promise<DoStreamReturn>;
+  readonly doGenerate?: LanguageModelV3['doGenerate'];
+  readonly doStream?: LanguageModelV3['doStream'];
 }
 
-function makeMockModel(impl: MockImpl): LanguageModelV1 {
+function makeMockModel(impl: MockImpl): LanguageModelV3 {
+  return new MockLanguageModelV3({
+    ...(impl.doGenerate !== undefined ? { doGenerate: impl.doGenerate } : {}),
+    ...(impl.doStream !== undefined ? { doStream: impl.doStream } : {}),
+  });
+}
+
+function v3Usage(promptTokens = 10, completionTokens = 5): LanguageModelV3Usage {
   return {
-    specificationVersion: 'v1',
-    provider: 'mock',
-    modelId: 'mock-model',
-    defaultObjectGenerationMode: 'json',
-    doGenerate:
-      impl.doGenerate ??
-      (() => {
-        throw new Error('doGenerate not implemented in this mock');
-      }),
-    doStream:
-      impl.doStream ??
-      (() => {
-        throw new Error('doStream not implemented in this mock');
-      }),
+    inputTokens: {
+      total: promptTokens,
+      noCache: promptTokens,
+      cacheRead: undefined,
+      cacheWrite: undefined,
+    },
+    outputTokens: {
+      total: completionTokens,
+      text: completionTokens,
+      reasoning: undefined,
+    },
   };
 }
 
 function okGenerate(text: string, promptTokens = 10, completionTokens = 5): DoGenerateReturn {
   return {
-    rawCall: { rawPrompt: '', rawSettings: {} },
-    finishReason: 'stop',
-    usage: { promptTokens, completionTokens },
-    text,
+    content: [{ type: 'text', text }],
+    finishReason: { unified: 'stop', raw: 'stop' },
+    usage: v3Usage(promptTokens, completionTokens),
+    warnings: [],
   };
 }
 
@@ -140,21 +145,23 @@ describe('generateOnce', () => {
 
 describe('callModel', () => {
   it('streams text chunks from the model', async () => {
-    const chunks: LanguageModelV1StreamPart[] = [
-      { type: 'text-delta', textDelta: 'Hel' },
-      { type: 'text-delta', textDelta: 'lo' },
+    const chunks: LanguageModelV3StreamPart[] = [
+      { type: 'stream-start', warnings: [] },
+      { type: 'text-start', id: 't1' },
+      { type: 'text-delta', id: 't1', delta: 'Hel' },
+      { type: 'text-delta', id: 't1', delta: 'lo' },
+      { type: 'text-end', id: 't1' },
       {
         type: 'finish',
-        finishReason: 'stop',
-        usage: { promptTokens: 3, completionTokens: 2 },
+        finishReason: { unified: 'stop', raw: 'stop' },
+        usage: v3Usage(3, 2),
       },
     ];
     const model = makeMockModel({
       doStream: () =>
         Promise.resolve({
-          rawCall: { rawPrompt: '', rawSettings: {} },
           stream: simulateReadableStream({ chunks }),
-        }),
+        }) satisfies Promise<DoStreamReturn>,
     });
 
     const result = await callModel(
@@ -169,8 +176,8 @@ describe('callModel', () => {
     for await (const part of result.textStream) collected.push(part);
     expect(collected.join('')).toBe('Hello');
     const usage = await result.usage;
-    expect(usage.promptTokens).toBe(3);
-    expect(usage.completionTokens).toBe(2);
+    expect(usage.inputTokens).toBe(3);
+    expect(usage.outputTokens).toBe(2);
   });
 
   it('forwards AbortSignal to the underlying model — abort errors the stream', async () => {
@@ -178,8 +185,7 @@ describe('callModel', () => {
     const model = makeMockModel({
       doStream: ({ abortSignal }) =>
         Promise.resolve({
-          rawCall: { rawPrompt: '', rawSettings: {} },
-          stream: new ReadableStream<LanguageModelV1StreamPart>({
+          stream: new ReadableStream<LanguageModelV3StreamPart>({
             start(controller) {
               abortSignal?.addEventListener('abort', () => {
                 controller.error(new Error('aborted'));
@@ -214,7 +220,7 @@ describe('callModel', () => {
 });
 
 // callModel deliberately does not retry on mid-stream HTTP errors. streamText
-// in AI SDK v4 returns synchronously and the API request happens during stream
+// in AI SDK v6 returns synchronously and the API request happens during stream
 // consumption; retryWithBackoff only catches errors that throw synchronously
 // at construction time. The agent loop is responsible for higher-level
 // recovery (re-prompting after a stream-level failure). generateOnce is the

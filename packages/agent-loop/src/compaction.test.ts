@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { err, ok, type Result } from 'neverthrow';
-import type { CoreMessage, LanguageModelV1 } from 'ai';
-import type { LanguageModelV1CallOptions } from '@ai-sdk/provider';
+import type { LanguageModel, ModelMessage } from 'ai';
+import { MockLanguageModelV3 } from 'ai/test';
 import {
   newId,
   orgId,
@@ -19,7 +19,6 @@ import type {
   SessionState,
   Storage,
   StorageError,
-  UIMessagePart,
 } from '@zuno/storage/interface';
 import {
   compactIfNeeded,
@@ -28,40 +27,41 @@ import {
   splitSession,
 } from './compaction.js';
 
-const ORG = orgId('00000000-0000-7000-8000-000000000001');
-const USER = userId('00000000-0000-7000-8000-000000000002');
-
-type DoGenerateReturn = Awaited<ReturnType<LanguageModelV1['doGenerate']>>;
+const uuidV7 = (suffix: string): string =>
+  ['00000000', '0000', '7000', '8000', suffix.padStart(12, '0')].join('-');
+const ORG = orgId(uuidV7('1'));
+const USER = userId(uuidV7('2'));
 
 function mockSummaryModel(summary: string): {
-  readonly model: LanguageModelV1;
+  readonly model: LanguageModel;
   readonly calls: { count: number };
 } {
   const calls = { count: 0 };
-  const model: LanguageModelV1 = {
-    specificationVersion: 'v1',
+  const model = new MockLanguageModelV3({
     provider: 'mock',
     modelId: 'mock-summary',
-    defaultObjectGenerationMode: 'json',
-    doGenerate: (_a: LanguageModelV1CallOptions): Promise<DoGenerateReturn> => {
+    doGenerate: () => {
       calls.count += 1;
       return Promise.resolve({
-        rawCall: { rawPrompt: '', rawSettings: {} },
-        finishReason: 'stop',
-        usage: { promptTokens: 100, completionTokens: 50 },
-        text: summary,
+        content: [{ type: 'text', text: summary }],
+        finishReason: { unified: 'stop', raw: 'stop' },
+        usage: {
+          inputTokens: { total: 100, noCache: 100, cacheRead: undefined, cacheWrite: undefined },
+          outputTokens: { total: 50, text: 50, reasoning: undefined },
+        },
+        warnings: [],
       });
     },
     doStream: () => Promise.reject(new Error('doStream not used')),
-  };
+  });
   return { model, calls };
 }
 
-function userMsg(text: string): CoreMessage {
+function userMsg(text: string): ModelMessage {
   return { role: 'user', content: text };
 }
 
-function bigMsg(charCount: number): CoreMessage {
+function bigMsg(charCount: number): ModelMessage {
   return { role: 'user', content: 'x'.repeat(charCount) };
 }
 
@@ -134,11 +134,6 @@ function makeInMemoryStorage(): InMemoryStorage {
         id,
         role: input.role,
         parts: [...input.parts],
-        content: input.parts
-          .filter((p): p is Extract<UIMessagePart, { type: 'text' }> => p.type === 'text')
-          .map((p) => p.text)
-          .join(''),
-        createdAt: new Date(),
       };
       const arr = messages.get(input.sessionId) ?? [];
       arr.push(msg);
@@ -205,7 +200,7 @@ describe('decideCompaction', () => {
 
 describe('estimateMessageTokens', () => {
   it('approximates 4 chars per token', () => {
-    const msgs: CoreMessage[] = [userMsg('a'.repeat(40))];
+    const msgs: ModelMessage[] = [userMsg('a'.repeat(40))];
     // 40/4 = 10 + 4 (role overhead) ≈ 14
     expect(estimateMessageTokens(msgs)).toBeGreaterThanOrEqual(10);
     expect(estimateMessageTokens(msgs)).toBeLessThanOrEqual(20);
@@ -223,7 +218,7 @@ describe('compactIfNeeded', () => {
 
   it('returns no_change when under threshold', async () => {
     const { model, calls } = mockSummaryModel('summary text');
-    const messages: CoreMessage[] = [userMsg('hi'), userMsg('there')];
+    const messages: ModelMessage[] = [userMsg('hi'), userMsg('there')];
     const r = await compactIfNeeded(model, messages, limits, ac.signal);
     expect(r.kind).toBe('no_change');
     expect(calls.count).toBe(0);
@@ -231,7 +226,7 @@ describe('compactIfNeeded', () => {
 
   it('returns no_change when message count is at or below recent-kept floor', async () => {
     const { model, calls } = mockSummaryModel('s');
-    const huge: CoreMessage[] = [bigMsg(2000), bigMsg(2000)];
+    const huge: ModelMessage[] = [bigMsg(2000), bigMsg(2000)];
     const r = await compactIfNeeded(model, huge, limits, ac.signal);
     expect(r.kind).toBe('no_change');
     expect(calls.count).toBe(0);
@@ -239,7 +234,7 @@ describe('compactIfNeeded', () => {
 
   it('compacts older messages and returns summary + recent', async () => {
     const { model, calls } = mockSummaryModel('files: foo.ts, bar.ts; tests: passing');
-    const msgs: CoreMessage[] = [
+    const msgs: ModelMessage[] = [
       bigMsg(800),
       bigMsg(800),
       bigMsg(800),
@@ -264,7 +259,7 @@ describe('compactIfNeeded', () => {
 
   it('signals split_required when summary + recent still exceed threshold', async () => {
     const { model } = mockSummaryModel('s'.repeat(50));
-    const msgs: CoreMessage[] = [
+    const msgs: ModelMessage[] = [
       bigMsg(2000),
       bigMsg(2000),
       bigMsg(2000),

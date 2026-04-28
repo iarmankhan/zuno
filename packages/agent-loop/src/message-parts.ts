@@ -8,8 +8,14 @@ export interface PendingToolCall {
 
 /**
  * Build the parts of an assistant message from accumulated streamText output.
- * Tool calls land in 'call' state; the loop flips them to 'result' after
- * dispatching via updateMessageParts.
+ * Tool calls land as `dynamic-tool` parts in `input-available` state; the
+ * loop flips them to `output-available` (or `output-error`) after dispatching
+ * via updateMessageParts.
+ *
+ * v6 note: we use `dynamic-tool` rather than the typed `tool-${name}` part
+ * type because our agent's tool registry is built at runtime from the
+ * Tool[] array — the toolName isn't a TS template-literal key. Both
+ * variants render identically in AI Elements.
  */
 export function buildAssistantParts(
   text: string,
@@ -19,13 +25,11 @@ export function buildAssistantParts(
   if (text.length > 0) parts.push({ type: 'text', text });
   for (const tc of toolCalls) {
     parts.push({
-      type: 'tool-invocation',
-      toolInvocation: {
-        state: 'call',
-        toolCallId: tc.toolCallId,
-        toolName: tc.toolName,
-        args: tc.args,
-      },
+      type: 'dynamic-tool',
+      toolName: tc.toolName,
+      toolCallId: tc.toolCallId,
+      state: 'input-available',
+      input: tc.args,
     });
   }
   return parts;
@@ -37,18 +41,15 @@ export function partsAfterToolResult(
   result: unknown,
 ): readonly UIMessagePart[] {
   return prevParts.map((p) => {
-    if (p.type !== 'tool-invocation') return p;
-    const inv = p.toolInvocation;
-    if (inv.toolCallId !== toolCallId) return p;
+    if (p.type !== 'dynamic-tool') return p;
+    if (p.toolCallId !== toolCallId) return p;
     return {
-      type: 'tool-invocation',
-      toolInvocation: {
-        state: 'result',
-        toolCallId: inv.toolCallId,
-        toolName: inv.toolName,
-        args: inv.args,
-        result,
-      },
+      type: 'dynamic-tool',
+      toolName: p.toolName,
+      toolCallId: p.toolCallId,
+      state: 'output-available',
+      input: p.input,
+      output: result,
     };
   });
 }

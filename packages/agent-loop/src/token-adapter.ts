@@ -1,4 +1,4 @@
-import type { CoreMessage } from 'ai';
+import type { ModelMessage } from 'ai';
 
 /**
  * Provider-agnostic token-counting + context-window contract used by
@@ -15,7 +15,7 @@ export interface TokenAdapter {
    * slightly high so the compaction threshold fires before the real
    * provider rejects the request.
    */
-  count(messages: readonly CoreMessage[]): number;
+  count(messages: readonly ModelMessage[]): number;
   /**
    * Hard ceiling for the active model. Compaction targets
    * `contextWindowTokens × threshold` (default 75%) — split fires when the
@@ -37,7 +37,7 @@ export function heuristicTokenAdapter(contextWindowTokens = 200_000): TokenAdapt
   };
 }
 
-export function estimateMessageTokensHeuristic(messages: readonly CoreMessage[]): number {
+export function estimateMessageTokensHeuristic(messages: readonly ModelMessage[]): number {
   let total = 0;
   for (const m of messages) {
     if (typeof m.content === 'string') {

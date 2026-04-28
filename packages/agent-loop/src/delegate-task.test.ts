@@ -26,7 +26,6 @@ import type {
   Storage,
   StorageError,
   Task,
-  UIMessagePart,
 } from '@zuno/storage/interface';
 import {
   DEFAULT_CONCURRENCY,
@@ -104,11 +103,6 @@ function makeStorage(): InMemoryStorage {
         id,
         role: input.role,
         parts: [...input.parts],
-        content: input.parts
-          .filter((p): p is Extract<UIMessagePart, { type: 'text' }> => p.type === 'text')
-          .map((p) => p.text)
-          .join(''),
-        createdAt: new Date(),
       };
       const arr = messages.get(input.sessionId) ?? [];
       arr.push(msg);

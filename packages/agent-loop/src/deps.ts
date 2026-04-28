@@ -1,4 +1,4 @@
-import type { LanguageModelV1 } from 'ai';
+import type { LanguageModel } from 'ai';
 import type { Storage } from '@zuno/storage/interface';
 import type { Sandbox } from '@zuno/sandbox/interface';
 import type { MemoryProvider } from '@zuno/memory/interface';
@@ -11,7 +11,7 @@ export interface AgentLoopDeps {
   readonly sandbox: Sandbox;
   readonly memory: MemoryProvider;
   readonly skills: SkillRepository;
-  readonly model: LanguageModelV1;
+  readonly model: LanguageModel;
   /**
    * Provider-aware token counter + active model's context window. When
    * unset, compaction falls back to a 4-chars-per-token heuristic with a

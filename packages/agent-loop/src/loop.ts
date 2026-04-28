@@ -19,7 +19,7 @@ import {
   buildAiSdkToolRegistry,
   buildToolContext,
   loadAlwaysLoadedSkillsBlock,
-  loadCoreMessages,
+  loadModelMessages,
   loadSession,
   SYSTEM_PROMPT,
 } from './loop-context.js';
@@ -106,7 +106,7 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
       const isGraceTurn = budget.iterationsExhausted();
 
       const ac = new AbortController();
-      const rawMessages = await loadCoreMessages(deps.storage, input.sessionId);
+      const rawMessages = await loadModelMessages(deps.storage, input.sessionId);
       const compaction = await compactIfNeeded(
         deps.model,
         rawMessages,
@@ -212,12 +212,12 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
       try {
         for await (const part of modelResult.fullStream) {
           if (part.type === 'text-delta') {
-            accumulatedText += part.textDelta;
+            accumulatedText += part.text;
           } else if (part.type === 'tool-call') {
             pendingToolCalls.push({
               toolCallId: part.toolCallId,
               toolName: part.toolName,
-              args: part.args,
+              args: part.input,
             });
           } else if (part.type === 'error') {
             const detail = part.error instanceof Error ? part.error.message : String(part.error);
@@ -234,7 +234,9 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
       }
 
       const usage = await modelResult.usage;
-      budget.recordTokens(usage.promptTokens, usage.completionTokens);
+      const tokensIn = usage.inputTokens ?? 0;
+      const tokensOut = usage.outputTokens ?? 0;
+      budget.recordTokens(tokensIn, tokensOut);
 
       // Emit a cost_update event so observability (Langfuse forwarder, cost
       // dashboard) can pick it up off the event stream without coupling to
@@ -245,8 +247,8 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
           kind: 'agent.run.cost_update',
           payload: {
             totalUsd: 0,
-            tokensIn: usage.promptTokens,
-            tokensOut: usage.completionTokens,
+            tokensIn,
+            tokensOut,
             sandboxSeconds: 0,
           },
         },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { CoreMessage, LanguageModelV1 } from 'ai';
-import type { LanguageModelV1CallOptions } from '@ai-sdk/provider';
+import type { LanguageModel, ModelMessage } from 'ai';
+import { MockLanguageModelV3 } from 'ai/test';
 import { compactIfNeeded } from './compaction.js';
 import { heuristicTokenAdapter, type TokenAdapter } from './token-adapter.js';
 
@@ -12,35 +12,34 @@ import { heuristicTokenAdapter, type TokenAdapter } from './token-adapter.js';
 //     still over the threshold
 // Stub model returns a fixed summary so the test runs in milliseconds.
 
-type DoGenerateReturn = Awaited<ReturnType<LanguageModelV1['doGenerate']>>;
-
-function stubSummaryModel(summary: string): LanguageModelV1 {
-  return {
-    specificationVersion: 'v1',
+function stubSummaryModel(summary: string): LanguageModel {
+  return new MockLanguageModelV3({
     provider: 'stub',
     modelId: 'stub-summary',
-    defaultObjectGenerationMode: 'json',
-    doGenerate: (_a: LanguageModelV1CallOptions): Promise<DoGenerateReturn> =>
+    doGenerate: () =>
       Promise.resolve({
-        rawCall: { rawPrompt: '', rawSettings: {} },
-        finishReason: 'stop',
-        usage: { promptTokens: 100, completionTokens: 50 },
-        text: summary,
+        content: [{ type: 'text', text: summary }],
+        finishReason: { unified: 'stop', raw: 'stop' },
+        usage: {
+          inputTokens: { total: 100, noCache: 100, cacheRead: undefined, cacheWrite: undefined },
+          outputTokens: { total: 50, text: 50, reasoning: undefined },
+        },
+        warnings: [],
       }),
     doStream: () => {
       throw new Error('soak test should not stream');
     },
-  };
+  });
 }
 
-function makeUserMessage(turn: number, sizeChars: number): CoreMessage {
+function makeUserMessage(turn: number, sizeChars: number): ModelMessage {
   return {
     role: 'user',
     content: `T${String(turn)}: ${'x'.repeat(sizeChars)}`,
   };
 }
 
-function makeAssistantMessage(turn: number, sizeChars: number): CoreMessage {
+function makeAssistantMessage(turn: number, sizeChars: number): ModelMessage {
   return {
     role: 'assistant',
     content: `R${String(turn)}: ${'y'.repeat(sizeChars)}`,
@@ -57,7 +56,7 @@ describe('compaction soak (200-turn synthetic session)', () => {
       'Earlier summary. Files: /a.ts /b.ts. Tests passed. Continuing.',
     );
 
-    const messages: CoreMessage[] = [];
+    const messages: ModelMessage[] = [];
     let compactCount = 0;
     let splitCount = 0;
     let lastSummary = '';
@@ -109,7 +108,7 @@ describe('compaction soak (200-turn synthetic session)', () => {
   it('stays in `no_change` when messages fit under the threshold', async () => {
     const adapter: TokenAdapter = heuristicTokenAdapter(200_000);
     const model = stubSummaryModel('unused');
-    const messages: CoreMessage[] = [];
+    const messages: ModelMessage[] = [];
     for (let i = 0; i < 50; i++) {
       messages.push(makeUserMessage(i, 100));
       messages.push(makeAssistantMessage(i, 100));
@@ -127,7 +126,7 @@ describe('compaction soak (200-turn synthetic session)', () => {
     // Sanity: leaving `tokenAdapter` unset should not throw and should
     // behave like the heuristic with the default 200k window.
     const model = stubSummaryModel('unused');
-    const messages: CoreMessage[] = [
+    const messages: ModelMessage[] = [
       { role: 'user', content: 'hi' },
       { role: 'assistant', content: 'hello' },
     ];

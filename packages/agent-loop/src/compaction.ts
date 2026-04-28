@@ -1,5 +1,5 @@
 import { err, ok, type Result } from 'neverthrow';
-import type { CoreMessage, LanguageModelV1 } from 'ai';
+import type { LanguageModel, ModelMessage } from 'ai';
 import type { Session, Storage } from '@zuno/storage/interface';
 import type { SessionId } from '@zuno/shared';
 import { generateOnce } from './model.js';
@@ -57,17 +57,17 @@ export interface CompactionLimits {
 }
 
 export type CompactionOutcome =
-  | { readonly kind: 'no_change'; readonly messages: readonly CoreMessage[] }
+  | { readonly kind: 'no_change'; readonly messages: readonly ModelMessage[] }
   | {
       readonly kind: 'compacted';
-      readonly messages: readonly CoreMessage[];
+      readonly messages: readonly ModelMessage[];
       readonly summary: string;
       readonly compactedCount: number;
     }
   | {
       readonly kind: 'split_required';
       readonly summary: string;
-      readonly recentMessages: readonly CoreMessage[];
+      readonly recentMessages: readonly ModelMessage[];
     };
 
 /**
@@ -77,8 +77,8 @@ export type CompactionOutcome =
  * `split_required` so the caller can spawn a child session.
  */
 export async function compactIfNeeded(
-  model: LanguageModelV1,
-  messages: readonly CoreMessage[],
+  model: LanguageModel,
+  messages: readonly ModelMessage[],
   limits: CompactionLimits,
   signal: AbortSignal,
 ): Promise<CompactionOutcome> {
@@ -95,7 +95,7 @@ export async function compactIfNeeded(
   const older = messages.slice(0, messages.length - recentN);
   const recent = messages.slice(messages.length - recentN);
 
-  const summaryReq: CoreMessage[] = [
+  const summaryReq: ModelMessage[] = [
     { role: 'system', content: COMPACTION_PROMPT },
     ...older,
   ];
@@ -106,11 +106,11 @@ export async function compactIfNeeded(
     { signal, maxTokens: COMPACTION_MAX_TOKENS },
   );
 
-  const summaryMessage: CoreMessage = {
+  const summaryMessage: ModelMessage = {
     role: 'system',
     content: `Earlier in this session: ${summary.text}`,
   };
-  const compactedMessages: CoreMessage[] = [summaryMessage, ...recent];
+  const compactedMessages: ModelMessage[] = [summaryMessage, ...recent];
 
   if (adapter.count(compactedMessages) >= limit) {
     return { kind: 'split_required', summary: summary.text, recentMessages: recent };

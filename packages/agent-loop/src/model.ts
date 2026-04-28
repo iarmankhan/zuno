@@ -1,7 +1,7 @@
 // Provider-agnostic model invocation helpers. Concrete provider factories
 // (Anthropic, Vertex, OpenAI, …) live at the composition root in
 // `apps/api-gateway/src/model-factories.ts`. The harness only knows about
-// the AI SDK's `LanguageModelV1` shape — adding a new provider must never
+// the AI SDK's `LanguageModel` shape — adding a new provider must never
 // require a change in this package.
 //
 // Synchronous construction errors are caught and retried via retryWithBackoff.
@@ -18,8 +18,8 @@
 import {
   generateText,
   streamText,
-  type CoreMessage,
-  type LanguageModelV1,
+  type LanguageModel,
+  type ModelMessage,
   type StreamTextResult,
   type ToolSet,
 } from 'ai';
@@ -32,8 +32,8 @@ export interface CallModelOpts {
 }
 
 export async function callModel<TOOLS extends ToolSet>(
-  model: LanguageModelV1,
-  messages: readonly CoreMessage[],
+  model: LanguageModel,
+  messages: readonly ModelMessage[],
   tools: TOOLS | undefined,
   opts: CallModelOpts,
   retryOpts?: Partial<RetryOptions>,
@@ -47,7 +47,7 @@ export async function callModel<TOOLS extends ToolSet>(
           abortSignal: opts.signal,
           maxRetries: 0,
           ...(tools !== undefined ? { tools } : {}),
-          ...(opts.maxTokens !== undefined ? { maxTokens: opts.maxTokens } : {}),
+          ...(opts.maxTokens !== undefined ? { maxOutputTokens: opts.maxTokens } : {}),
           ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
         }),
       ),
@@ -68,8 +68,8 @@ export interface GenerateOnceResult {
 }
 
 export async function generateOnce(
-  model: LanguageModelV1,
-  messages: readonly CoreMessage[],
+  model: LanguageModel,
+  messages: readonly ModelMessage[],
   opts: GenerateOnceOpts,
   retryOpts?: Partial<RetryOptions>,
 ): Promise<GenerateOnceResult> {
@@ -80,14 +80,14 @@ export async function generateOnce(
         messages: [...messages],
         abortSignal: opts.signal,
         maxRetries: 0,
-        ...(opts.maxTokens !== undefined ? { maxTokens: opts.maxTokens } : {}),
+        ...(opts.maxTokens !== undefined ? { maxOutputTokens: opts.maxTokens } : {}),
         ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
       }),
     retryOpts,
   );
   return {
     text: result.text,
-    tokensIn: result.usage.promptTokens,
-    tokensOut: result.usage.completionTokens,
+    tokensIn: result.usage.inputTokens ?? 0,
+    tokensOut: result.usage.outputTokens ?? 0,
   };
 }

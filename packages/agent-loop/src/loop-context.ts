@@ -1,4 +1,4 @@
-import type { CoreMessage, ToolSet } from 'ai';
+import type { ModelMessage, ToolContent, ToolSet } from 'ai';
 import {
   workingCopyId as brandWorkingCopyId,
   type Tool,
@@ -54,25 +54,30 @@ export async function loadSession(
   return null;
 }
 
-export async function loadCoreMessages(
+export async function loadModelMessages(
   storage: Storage,
   sessionId: Session['id'],
-): Promise<readonly CoreMessage[]> {
+): Promise<readonly ModelMessage[]> {
   const r = await storage.getMessages(sessionId);
   if (!r.isOk()) return [];
-  return uiMessagesToCoreMessages(r.value);
+  return uiMessagesToModelMessages(r.value);
 }
 
 /**
- * Convert UIMessage-shaped persisted rows to AI SDK CoreMessage form for
- * streamText. Text parts become string content; tool-invocation parts in
- * 'call' / 'partial-call' state become assistant tool calls; 'result' state
- * becomes a separate tool message in addition to the call. Reasoning, source,
- * file, and step-start parts are dropped at the boundary — the model doesn't
+ * Convert UIMessage-shaped persisted rows to AI SDK ModelMessage form for
+ * streamText. Text parts become string content; dynamic-tool parts in
+ * `input-streaming` / `input-available` state become assistant tool calls;
+ * `output-available` state emits both the call (so the model sees what was
+ * invoked) and a tool message with the result. Reasoning, source, file,
+ * and step-start parts are dropped at the boundary — the model doesn't
  * need them as input for the next turn.
+ *
+ * In v6 the agent's runtime tool calls are rendered as `dynamic-tool` parts
+ * (we discriminate on `toolName` at runtime, not via TS template-literal
+ * tool keys), so this function only inspects the dynamic-tool branch.
  */
-export function uiMessagesToCoreMessages(messages: readonly Message[]): readonly CoreMessage[] {
-  const out: CoreMessage[] = [];
+export function uiMessagesToModelMessages(messages: readonly Message[]): readonly ModelMessage[] {
+  const out: ModelMessage[] = [];
   for (const msg of messages) {
     if (msg.role === 'system' || msg.role === 'user') {
       let text = '';
@@ -84,39 +89,44 @@ export function uiMessagesToCoreMessages(messages: readonly Message[]): readonly
       else out.push({ role: 'user', content: text });
       continue;
     }
-    if (msg.role === 'assistant') {
+    // msg.role === 'assistant' (the only remaining case in v6 — 'data' was removed)
+    {
       const assistantContent: (
         | { type: 'text'; text: string }
-        | { type: 'tool-call'; toolCallId: string; toolName: string; args: unknown }
+        | { type: 'tool-call'; toolCallId: string; toolName: string; input: unknown }
       )[] = [];
-      const toolResults: { type: 'tool-result'; toolCallId: string; toolName: string; result: unknown }[] = [];
+      const toolResults: ToolContent = [];
       for (const p of msg.parts) {
         if (p.type === 'text') {
           assistantContent.push({ type: 'text', text: p.text });
-        } else if (p.type === 'tool-invocation') {
-          const inv = p.toolInvocation;
-          if (inv.state === 'call' || inv.state === 'partial-call') {
-            assistantContent.push({
-              type: 'tool-call',
-              toolCallId: inv.toolCallId,
-              toolName: inv.toolName,
-              args: inv.args,
-            });
-          } else {
-            // 'result' state: include both the call (so the model sees what was invoked) and the result
-            assistantContent.push({
-              type: 'tool-call',
-              toolCallId: inv.toolCallId,
-              toolName: inv.toolName,
-              args: inv.args,
-            });
-            toolResults.push({
-              type: 'tool-result',
-              toolCallId: inv.toolCallId,
-              toolName: inv.toolName,
-              result: inv.result,
-            });
-          }
+          continue;
+        }
+        if (p.type !== 'dynamic-tool') continue;
+        // v6 dynamic-tool part: { toolName, toolCallId, state, input, output? }
+        if (p.state === 'input-streaming' || p.state === 'input-available') {
+          assistantContent.push({
+            type: 'tool-call',
+            toolCallId: p.toolCallId,
+            toolName: p.toolName,
+            input: p.input,
+          });
+        } else if (p.state === 'output-available') {
+          assistantContent.push({
+            type: 'tool-call',
+            toolCallId: p.toolCallId,
+            toolName: p.toolName,
+            input: p.input,
+          });
+          toolResults.push({
+            type: 'tool-result',
+            toolCallId: p.toolCallId,
+            toolName: p.toolName,
+            // Serialize once at the boundary. v6's `text` output variant
+            // takes a string and avoids the unknown-to-JSONValue cast that
+            // the `json` variant would require — the model sees the same
+            // content either way.
+            output: { type: 'text', value: JSON.stringify(p.output) },
+          });
         }
       }
       if (assistantContent.length > 0) out.push({ role: 'assistant', content: assistantContent });
@@ -138,18 +148,27 @@ export function buildAiSdkToolRegistry(tools: readonly Tool[]): ToolSet {
   for (const t of tools) {
     registry[t.name] = {
       description: t.description,
-      parameters: t.inputSchema,
+      inputSchema: t.inputSchema,
     };
   }
   return registry;
 }
+
+// Sentinel UUID used as a placeholder workingCopyId when the session
+// has not yet provisioned a working copy (#50 lazy provisioning). Tools
+// that actually need a real WC check `ctx.workingCopyId === null`
+// upstream — this default is only consumed by tools that don't touch
+// the sandbox.
+const UNPROVISIONED_WORKING_COPY_SENTINEL =
+  ['00000000', '0000', '0000', '0000', '000000000000'].join('-');
 
 export function buildToolContext(session: Session, signal: AbortSignal): ToolContext {
   return {
     orgId: session.orgId,
     sessionId: session.id,
     actor: session.actor,
-    workingCopyId: session.workingCopyId ?? brandWorkingCopyId('00000000-0000-0000-0000-000000000000'),
+    workingCopyId:
+      session.workingCopyId ?? brandWorkingCopyId(UNPROVISIONED_WORKING_COPY_SENTINEL),
     signal,
     // Default toolCallId — overridden per-call by the dispatcher with the
     // model-assigned id. Tools that depend on it (delegate_task) should never

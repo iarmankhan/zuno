@@ -21,7 +21,18 @@ import type {
 export type Message = UIMessage;
 export type MessageRole = UIMessage['role'];
 export type UIMessagePart = UIMessage['parts'][number];
-export type Attachment = NonNullable<UIMessage['experimental_attachments']>[number];
+
+// AI SDK v6 dropped `experimental_attachments` from UIMessage — files now
+// live as `FileUIPart`s inside `parts`. We keep our own minimal Attachment
+// type for the `messages.attachments` JSONB column on the storage row,
+// which still records out-of-band file uploads independent of message
+// parts. Mappers will project this into a `file` part at read time once
+// the v6 part shape lands (commit 3).
+export interface Attachment {
+  readonly url: string;
+  readonly name?: string;
+  readonly contentType?: string;
+}
 
 export type StorageError =
   | { readonly kind: 'not_found'; readonly resource: string; readonly id: string }
@@ -105,9 +116,10 @@ export interface TaskBrief {
   readonly toolsets: readonly string[];
   readonly isolated: boolean;
   /**
-   * The tool-call-id of the parent's `delegate_task` invocation that spawned
-   * this task. Used by the parent-resume path to flip the right
-   * tool-invocation result when all children are terminal.
+   * The tool-call-id of the parent's `delegate_task` invocation that
+   * spawned this task. Used by the parent-resume path to identify the
+   * right `dynamic-tool` part (matched on `toolCallId`) and flip its
+   * state to `output-available` when all children are terminal.
    */
   readonly toolCallId: string;
 }

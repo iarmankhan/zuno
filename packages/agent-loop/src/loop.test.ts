@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { err, ok, type Result } from 'neverthrow';
 import { simulateReadableStream } from 'ai';
+import { MockLanguageModelV3 } from 'ai/test';
 import type {
-  LanguageModelV1,
-  LanguageModelV1CallOptions,
-  LanguageModelV1StreamPart,
+  LanguageModelV3,
+  LanguageModelV3StreamPart,
+  LanguageModelV3Usage,
 } from '@ai-sdk/provider';
 import {
   eventSequence,
@@ -37,8 +38,10 @@ import type { SkillSummary } from '@zuno/shared';
 import { classifyStreamError, createAgentLoop } from './loop.js';
 import type { AgentLoopDeps } from './deps.js';
 
-const ORG = orgId('00000000-0000-7000-8000-000000000001');
-const USER = userId('00000000-0000-7000-8000-000000000002');
+const uuidV7 = (suffix: string): string =>
+  ['00000000', '0000', '7000', '8000', suffix.padStart(12, '0')].join('-');
+const ORG = orgId(uuidV7('1'));
+const USER = userId(uuidV7('2'));
 
 interface InMemoryStorage extends Storage {
   readonly sessions: Map<SessionId, Session>;
@@ -133,12 +136,6 @@ function makeInMemoryStorage(): InMemoryStorage {
         id,
         role: input.role,
         parts: [...input.parts],
-        content: input.parts
-          .filter((p): p is Extract<UIMessagePart, { type: 'text' }> => p.type === 'text')
-          .map((p) => p.text)
-          .join(''),
-        createdAt: new Date(),
-        ...(input.attachments !== undefined ? { experimental_attachments: [...input.attachments] } : {}),
       };
       const arr = messages.get(input.sessionId) ?? [];
       arr.push(msg);
@@ -157,10 +154,6 @@ function makeInMemoryStorage(): InMemoryStorage {
             arr[idx] = {
               ...prev,
               parts: [...parts],
-              content: parts
-                .filter((p): p is Extract<UIMessagePart, { type: 'text' }> => p.type === 'text')
-                .map((p) => p.text)
-                .join(''),
             };
           }
           return ok(undefined);
@@ -288,43 +281,92 @@ function makeStubMemory(): MemoryProvider {
   };
 }
 
-type DoGenerateReturn = Awaited<ReturnType<LanguageModelV1['doGenerate']>>;
-type DoStreamReturn = Awaited<ReturnType<LanguageModelV1['doStream']>>;
+type DoStreamReturn = Awaited<ReturnType<LanguageModelV3['doStream']>>;
 
 interface MockImpl {
-  readonly doGenerate?: (a: LanguageModelV1CallOptions) => Promise<DoGenerateReturn>;
-  readonly doStream?: (a: LanguageModelV1CallOptions) => Promise<DoStreamReturn>;
+  readonly doGenerate?: LanguageModelV3['doGenerate'];
+  readonly doStream?: LanguageModelV3['doStream'];
 }
 
-function makeMockModel(impl: MockImpl): LanguageModelV1 {
+function makeMockModel(impl: MockImpl): LanguageModelV3 {
+  return new MockLanguageModelV3({
+    ...(impl.doGenerate !== undefined ? { doGenerate: impl.doGenerate } : {}),
+    ...(impl.doStream !== undefined ? { doStream: impl.doStream } : {}),
+  });
+}
+
+// Tests express stream chunks in a legacy v4-shaped form; this translates
+// them into v3 provider-level chunks (text-start/text-delta/text-end
+// triplets, nested usage). Keeps the test bodies readable.
+type LegacyChunk =
+  | { readonly type: 'text-delta'; readonly textDelta: string }
+  | {
+      readonly type: 'tool-call';
+      readonly toolCallType: 'function';
+      readonly toolCallId: string;
+      readonly toolName: string;
+      readonly args: string;
+    }
+  | {
+      readonly type: 'finish';
+      readonly finishReason: 'stop' | 'tool-calls';
+      readonly usage: { readonly promptTokens: number; readonly completionTokens: number };
+    }
+  | { readonly type: 'error'; readonly error: unknown };
+
+function v3UsageOf(promptTokens: number, completionTokens: number): LanguageModelV3Usage {
   return {
-    specificationVersion: 'v1',
-    provider: 'mock',
-    modelId: 'mock-model',
-    defaultObjectGenerationMode: 'json',
-    doGenerate:
-      impl.doGenerate ??
-      (() => Promise.reject(new Error('doGenerate not implemented'))),
-    doStream:
-      impl.doStream ??
-      (() => Promise.reject(new Error('doStream not implemented'))),
+    inputTokens: {
+      total: promptTokens,
+      noCache: promptTokens,
+      cacheRead: undefined,
+      cacheWrite: undefined,
+    },
+    outputTokens: {
+      total: completionTokens,
+      text: completionTokens,
+      reasoning: undefined,
+    },
   };
 }
 
-function streamOf(...chunks: LanguageModelV1StreamPart[]): DoStreamReturn {
-  return {
-    rawCall: { rawPrompt: '', rawSettings: {} },
-    stream: simulateReadableStream({ chunks }),
-  };
+function streamOf(...chunks: readonly LegacyChunk[]): DoStreamReturn {
+  const out: LanguageModelV3StreamPart[] = [{ type: 'stream-start', warnings: [] }];
+  let nextTextId = 0;
+  for (const c of chunks) {
+    if (c.type === 'text-delta') {
+      const id = `t${String(nextTextId++)}`;
+      out.push({ type: 'text-start', id });
+      out.push({ type: 'text-delta', id, delta: c.textDelta });
+      out.push({ type: 'text-end', id });
+    } else if (c.type === 'tool-call') {
+      out.push({
+        type: 'tool-call',
+        toolCallId: c.toolCallId,
+        toolName: c.toolName,
+        input: c.args,
+      });
+    } else if (c.type === 'finish') {
+      out.push({
+        type: 'finish',
+        finishReason: { unified: c.finishReason, raw: c.finishReason },
+        usage: v3UsageOf(c.usage.promptTokens, c.usage.completionTokens),
+      });
+    } else {
+      // c.type === 'error'
+      out.push({ type: 'error', error: c.error });
+    }
+  }
+  return { stream: simulateReadableStream({ chunks: out }) };
 }
 
-const finishStop: LanguageModelV1StreamPart = {
+const finishStop: LegacyChunk = {
   type: 'finish',
   finishReason: 'stop',
   usage: { promptTokens: 5, completionTokens: 3 },
 };
 
-const finishToolCalls: LanguageModelV1StreamPart = {
+const finishToolCalls: LegacyChunk = {
   type: 'finish',
   finishReason: 'tool-calls',
   usage: { promptTokens: 5, completionTokens: 3 },
@@ -362,7 +404,7 @@ describe('runTurn', () => {
     await storage.close();
   });
 
-  function loopWith(model: LanguageModelV1) {
+  function loopWith(model: LanguageModelV3) {
     const deps: AgentLoopDeps = { storage, sandbox, memory, skills, model };
     return createAgentLoop(deps);
   }
@@ -423,12 +465,15 @@ describe('runTurn', () => {
     const msgs = storage.messages.get(sid) ?? [];
     expect(msgs.length).toBe(2);
     const assistant = msgs[1];
-    // The tool call dispatched against the stub sandbox; result state should be
-    // flipped (with an error result, since stub sandbox returns unavailable).
-    const inv = assistant?.parts.find((p) => p.type === 'tool-invocation');
+    // The tool call dispatched against the stub sandbox; result state should
+    // be flipped to `output-available` (with an error output since the stub
+    // sandbox returns unavailable). v6 renders runtime tool calls as
+    // `dynamic-tool` UIMessageParts.
+    const inv = assistant?.parts.find((p) => p.type === 'dynamic-tool');
     expect(inv).toBeDefined();
     if (inv !== undefined) {
-      expect(inv.toolInvocation.state).toBe('result');
+      // narrowed by the .find predicate
+      expect(inv.state).toBe('output-available');
     }
 
     const evts = storage.events.get(sid) ?? [];

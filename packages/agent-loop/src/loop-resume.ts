@@ -78,7 +78,7 @@ function findLatestAssistantWithDelegations(
     if (m === undefined) continue;
     if (m.role !== 'assistant') continue;
     const hasMatch = m.parts.some(
-      (p) => p.type === 'tool-invocation' && targetIds.has(p.toolInvocation.toolCallId),
+      (p) => p.type === 'dynamic-tool' && targetIds.has(p.toolCallId),
     );
     if (hasMatch) return { id: m.id, parts: m.parts };
   }
@@ -92,24 +92,21 @@ function flipDelegationParts(
   const byToolCall = new Map<string, Task>();
   for (const t of tasks) byToolCall.set(t.brief.toolCallId, t);
   return prevParts.map((p) => {
-    if (p.type !== 'tool-invocation') return p;
-    const inv = p.toolInvocation;
-    const task = byToolCall.get(inv.toolCallId);
+    if (p.type !== 'dynamic-tool') return p;
+    const task = byToolCall.get(p.toolCallId);
     if (task === undefined) return p;
     return {
-      type: 'tool-invocation',
-      toolInvocation: {
-        state: 'result',
-        toolCallId: inv.toolCallId,
-        toolName: inv.toolName,
-        args: inv.args,
-        result: {
-          taskId: String(task.id),
-          childSessionId: task.childSessionId !== null ? String(task.childSessionId) : null,
-          status: task.status,
-          artifactPath: task.artifactPath,
-          oneLineNote: task.oneLineNote,
-        },
+      type: 'dynamic-tool',
+      toolName: p.toolName,
+      toolCallId: p.toolCallId,
+      state: 'output-available',
+      input: p.input,
+      output: {
+        taskId: String(task.id),
+        childSessionId: task.childSessionId !== null ? String(task.childSessionId) : null,
+        status: task.status,
+        artifactPath: task.artifactPath,
+        oneLineNote: task.oneLineNote,
       },
     };
   });
