@@ -240,6 +240,20 @@ Append-only log of M2 ticket completion as Claude Code executes `M2_BREAKDOWN.md
 
 ---
 
+## #50 + #51 — sandbox lifecycle state machine + janitor (Pattern A)
+
+- **SHAs:** `step-0` prereq fixes (better-auth bearer, NULL-heartbeat reap, Daytona mkdir, dev .env loading), Phase 1 (storage migration `0009_workspace_state` + Sandbox interface archive/restore + Daytona impl + lazy provisioning), Phase 2 (lifecycle janitor + resume flow + replace destroy-on-completed + telemetry).
+- **Status:** done for criteria 1–7 of #50 + criteria 1–7 of #51. Manual smoke (criterion 8 of #51) pending — Arman runs through `docs/dogfooding-slack.md` end-to-end with the new lifecycle section to verify Daytona-dashboard observations match the state machine.
+- **Summary:** Architectural pivot to Devin's production model. **Lazy provisioning** — `POST /agent/runs` no longer touches the sandbox; `dispatchTool` provisions on first sandbox-touching tool call (bash/read/write/edit/glob/fetch). Pure-LLM turns ("hello", reasoning, …) never pay sandbox cost. **State machine** — `agent_sessions` gains `workspace_state` ∈ `{none, active, idle, paused, archived, destroyed}` + `last_activity_at` + `archive_ref`. **Sandbox interface** gains `archiveWorkingCopy` + `restoreFromArchive` returning a vendor-opaque `ArchiveRef`; `unsupported_operation` SandboxError variant for impls that lack archive (local-docker). **Daytona impl** wires real pause/resume/archive/restore against `daytona.stop/start/archive/get` with `ephemeral: false, autoDeleteInterval: -1` so OUR janitor controls transitions. **Lifecycle janitor** as a third loop in `worker.ts` ticks every 30s: idle → paused → archived → destroyed at configurable thresholds (defaults 5 min / 24 hr / 7 days). **Resume flow** in `ensureWorkspaceReady` handles every state — paused → resumeWorkingCopy, archived → restoreFromArchive (or fresh provision if archive lost; conversation context still in messages), destroyed → fresh provision. **Replace destroy-on-completed**: `cleanupTerminalWorkingCopy` renamed to `forceDestroyOnFailure`, called only from `markFailed` + budget-exhausted paths; successful completion sets state='idle' so the janitor reclaims on its own schedule. **Telemetry**: new `agent.run.lifecycle` AgentEvent variant; `timedLifecycle` wrapper emits `{ op, durationMs, success }` for every lifecycle op so `docs/sandbox-daytona-fitness.md` can be populated with measured numbers after dogfooding. Three new env vars `WORKSPACE_*_TIMEOUT_MS`. Storage conformance gains 8-spec workspace-lifecycle suite (88 specs total). Daytona conformance still 17/17 against the real API after the ephemeral→non-ephemeral switch.
+- **Flags for review:**
+  - **Manual smoke deferred to Arman.** The state-machine timing observations (paused after 6 min, archived after 25 hr) need a real Slack workspace + a real Daytona dashboard. Once captured, populate `docs/sandbox-daytona-fitness.md`'s "Daytona fitness measurements" section with the actual numbers.
+  - **Resume-from-archived has a fall-back-to-fresh path** when the vendor lost the archive. Conversation context survives in `messages`; the agent picks up cleanly with full history but an empty filesystem. Acceptable resilience trade-off.
+  - **`storage.testTimeout` bumped to 180s** — testcontainer boot is intermittent on dev machines; the previous 90s was tight.
+  - **`local-docker` returns `unsupported_operation`** for archive/restore. The janitor's collapse-paused-to-destroyed path handles this; production runs Daytona.
+  - **In-process bridges still die on chat-bot restart.** That's tracked separately in #51's resilience follow-ups; the new state machine doesn't fix it but does mean a chat-bot restart no longer destroys the underlying WC, just severs the live event stream. Reply in the thread → resume flow picks up.
+
+---
+
 ## #37 — compaction full (platform pieces; UI deferred to #34)
 
 - **SHAs:** `a46d488`
