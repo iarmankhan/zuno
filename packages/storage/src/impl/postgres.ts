@@ -38,6 +38,7 @@ import type {
   UpsertWorkspaceInput,
   Workspace,
   WorkingCopy,
+  WorkspaceState,
 } from '../interface/index.js';
 import {
   actorToRow,
@@ -258,6 +259,82 @@ function makeStorage(executor: Executor, encryptionKey: Buffer | null): Storage 
           return err({ kind: 'not_found', resource: 'agent_session', id });
         }
         return ok(undefined);
+      } catch (e) {
+        return err(unavailable(e));
+      }
+    },
+
+    async setWorkspaceState(
+      id: SessionId,
+      state: WorkspaceState,
+      archiveRef?: string | null,
+      workingCopyIdValue?: WorkingCopyId | null,
+    ): Promise<Result<void, StorageError>> {
+      // Composite UPDATE: writes workspace_state always; archive_ref +
+      // working_copy_id only when the caller passed an explicit value
+      // (undefined === leave alone, null === clear).
+      const sets: string[] = ['workspace_state = $1'];
+      const params: unknown[] = [state];
+      if (archiveRef !== undefined) {
+        params.push(archiveRef);
+        sets.push(`archive_ref = $${String(params.length)}`);
+      }
+      if (workingCopyIdValue !== undefined) {
+        params.push(workingCopyIdValue);
+        sets.push(`working_copy_id = $${String(params.length)}`);
+      }
+      params.push(id);
+      try {
+        const result = await exec(
+          executor,
+          `UPDATE agent_sessions SET ${sets.join(', ')} WHERE id = $${String(params.length)} RETURNING id`,
+          params,
+        );
+        if (result.rows.length === 0) {
+          return err({ kind: 'not_found', resource: 'agent_session', id });
+        }
+        return ok(undefined);
+      } catch (e) {
+        return err(unavailable(e));
+      }
+    },
+
+    async touchActivity(id: SessionId): Promise<Result<void, StorageError>> {
+      try {
+        const result = await exec(
+          executor,
+          `UPDATE agent_sessions SET last_activity_at = now() WHERE id = $1 RETURNING id`,
+          [id],
+        );
+        if (result.rows.length === 0) {
+          return err({ kind: 'not_found', resource: 'agent_session', id });
+        }
+        return ok(undefined);
+      } catch (e) {
+        return err(unavailable(e));
+      }
+    },
+
+    async listSessionsByWorkspaceState(
+      state: WorkspaceState,
+      olderThan?: Date,
+    ): Promise<Result<readonly Session[], StorageError>> {
+      try {
+        const result =
+          olderThan === undefined
+            ? await exec(
+                executor,
+                `SELECT * FROM agent_sessions WHERE workspace_state = $1 ORDER BY last_activity_at ASC`,
+                [state],
+              )
+            : await exec(
+                executor,
+                `SELECT * FROM agent_sessions
+                   WHERE workspace_state = $1 AND last_activity_at < $2
+                   ORDER BY last_activity_at ASC`,
+                [state, olderThan],
+              );
+        return ok(result.rows.map(rowToSession));
       } catch (e) {
         return err(unavailable(e));
       }

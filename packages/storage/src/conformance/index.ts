@@ -5,6 +5,7 @@ import { runSecretsConformance } from './secrets.js';
 import { runSessionsMessagesConformance } from './sessions-messages.js';
 import { runTasksReaperConformance } from './tasks-reaper.js';
 import { runWorkspacesMemoryConformance } from './workspaces-memory.js';
+import { runWorkspaceLifecycleConformance } from './workspace-lifecycle.js';
 
 export interface ConformanceContext {
   readonly storage: Storage;
@@ -22,6 +23,7 @@ export function runStorageConformance(factory: ConformanceFactory): void {
   runWorkspacesMemoryConformance(factory);
   runSecretsConformance(factory);
   runChatThreadsConformance(factory);
+  runWorkspaceLifecycleConformance(factory);
 }
 
 export {
@@ -30,5 +32,6 @@ export {
   runSecretsConformance,
   runSessionsMessagesConformance,
   runTasksReaperConformance,
+  runWorkspaceLifecycleConformance,
   runWorkspacesMemoryConformance,
 };

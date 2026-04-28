@@ -88,6 +88,9 @@ function makeStubStorage(): Storage {
     incrementMemoryHits: reject('incrementMemoryHits'),
     mapThread: reject('mapThread'),
     getSessionForThread: reject('getSessionForThread'),
+    setWorkspaceState: reject('setWorkspaceState'),
+    touchActivity: reject('touchActivity'),
+    listSessionsByWorkspaceState: reject('listSessionsByWorkspaceState'),
     transaction: reject('transaction'),
     close: () => Promise.resolve(),
   };

@@ -37,6 +37,23 @@ export type SessionState =
   | { readonly kind: 'failed'; readonly reason: string }
   | { readonly kind: 'worker_lost'; readonly lastHeartbeatAt: Date };
 
+/**
+ * Sandbox-workspace lifecycle state per #50 Pattern A. The sandbox is
+ * provisioned lazily (first sandbox-touching tool call) and torn down
+ * by the lifecycle janitor on idle thresholds, NOT on session
+ * completion. The state lives on the session row, not on workspaces, so
+ * a session that crashes mid-bridge can be resumed by reading just one
+ * row.
+ *
+ * - `none`      : no working copy yet — pure-LLM turns never leave this
+ * - `active`    : working copy exists and was used in the last turn
+ * - `idle`      : completed cleanly; last_activity_at counts down to pause
+ * - `paused`    : sandbox stopped but archive intact (Daytona stop / docker stop)
+ * - `archived`  : working copy destroyed; archive_ref points at filesystem state
+ * - `destroyed` : nothing remains; resume via a fresh provision (conversation context still in messages)
+ */
+export type WorkspaceState = 'none' | 'active' | 'idle' | 'paused' | 'archived' | 'destroyed';
+
 export interface Session {
   readonly id: SessionId;
   readonly orgId: OrgId;
@@ -52,6 +69,16 @@ export interface Session {
   readonly startedAt: Date;
   readonly endedAt: Date | null;
   readonly endReason: string | null;
+  readonly workspaceState: WorkspaceState;
+  /** Wall-clock timestamp of the last user message OR turn boundary. Drives the lifecycle janitor. */
+  readonly lastActivityAt: Date;
+  /**
+   * Vendor-side archive handle (Daytona archive id / E2B object key /
+   * Docker image tag). Opaque to the harness; only the sandbox impl
+   * that wrote it knows how to restore from it. `null` when the
+   * working copy isn't archived.
+   */
+  readonly archiveRef: string | null;
 }
 
 export interface CreateSessionInput {
@@ -312,6 +339,39 @@ export interface Storage {
    * across both tables.
    */
   incrementMemoryHits(ids: readonly MemoryEntryId[]): Promise<Result<void, StorageError>>;
+
+  /**
+   * Sandbox lifecycle state machine (#50). Updates the session's
+   * workspace_state. When transitioning into `archived` (or back out of
+   * it), pass the vendor-side archive handle so it round-trips. Pass
+   * `null` for `archiveRef` to clear it (e.g. when restoring or fresh-
+   * provisioning).
+   *
+   * Optionally wires `workingCopyId` at the same time so the
+   * "lazy provision attaches a fresh WC" path is one storage call
+   * instead of two (avoiding a brief window where state='active' but
+   * working_copy_id=NULL).
+   */
+  setWorkspaceState(
+    id: SessionId,
+    state: WorkspaceState,
+    archiveRef?: string | null,
+    workingCopyId?: WorkingCopyId | null,
+  ): Promise<Result<void, StorageError>>;
+
+  /** Bump `last_activity_at` to `now()`. Called on user messages + turn boundaries. */
+  touchActivity(id: SessionId): Promise<Result<void, StorageError>>;
+
+  /**
+   * Lifecycle-janitor query: every session whose workspace_state is the
+   * given value AND whose last_activity_at is older than `olderThan`.
+   * The partial index `idx_agent_sessions_workspace_state_activity`
+   * keeps this fast even on large agent_sessions tables.
+   */
+  listSessionsByWorkspaceState(
+    state: WorkspaceState,
+    olderThan?: Date,
+  ): Promise<Result<readonly Session[], StorageError>>;
 
   /**
    * Map a chat-platform thread (Slack thread_ts, Teams reply chain id,

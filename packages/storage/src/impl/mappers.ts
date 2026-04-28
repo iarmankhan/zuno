@@ -39,6 +39,15 @@ const NumericString = z
   .nullable()
   .transform((v) => (v === null ? null : typeof v === 'string' ? Number(v) : v));
 
+const WorkspaceStateSchema = z.enum([
+  'none',
+  'active',
+  'idle',
+  'paused',
+  'archived',
+  'destroyed',
+]);
+
 const SessionRowSchema = z.object({
   id: z.string().uuid(),
   org_id: z.string().uuid(),
@@ -55,6 +64,9 @@ const SessionRowSchema = z.object({
   started_at: z.date(),
   ended_at: z.date().nullable(),
   end_reason: z.string().nullable(),
+  workspace_state: WorkspaceStateSchema.default('none'),
+  last_activity_at: z.date().default(() => new Date()),
+  archive_ref: z.string().nullable().default(null),
 });
 
 export function rowToSession(row: unknown): Session {
@@ -85,6 +97,9 @@ export function rowToSession(row: unknown): Session {
     startedAt: parsed.started_at,
     endedAt: parsed.ended_at,
     endReason: parsed.end_reason,
+    workspaceState: parsed.workspace_state,
+    lastActivityAt: parsed.last_activity_at,
+    archiveRef: parsed.archive_ref,
   };
 }
 

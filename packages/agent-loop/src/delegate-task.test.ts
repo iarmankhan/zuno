@@ -73,6 +73,9 @@ function makeStorage(): InMemoryStorage {
         startedAt: new Date(),
         endedAt: null,
         endReason: null,
+        workspaceState: 'none',
+        lastActivityAt: new Date(),
+        archiveRef: null,
       };
       sessions.set(id, sess);
       messages.set(id, []);
@@ -200,6 +203,9 @@ function makeStorage(): InMemoryStorage {
     incrementMemoryHits: notImpl('incrementMemoryHits'),
     mapThread: notImpl('mapThread'),
     getSessionForThread: notImpl('getSessionForThread'),
+    setWorkspaceState: notImpl('setWorkspaceState'),
+    touchActivity: notImpl('touchActivity'),
+    listSessionsByWorkspaceState: notImpl('listSessionsByWorkspaceState'),
     transaction: notImpl('transaction'),
     close: () => Promise.resolve(),
   };

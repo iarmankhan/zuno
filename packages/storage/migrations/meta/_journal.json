@@ -64,6 +64,13 @@
       "when": 1783296000000,
       "tag": "0008_chat_thread_session_map",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1783382400000,
+      "tag": "0009_workspace_state",
+      "breakpoints": true
     }
   ]
 }
