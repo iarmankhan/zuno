@@ -46,6 +46,17 @@ export interface DaytonaSandboxConfig {
   readonly networkAllowList?: string;
   /** Default exec timeout when the caller does not supply one. */
   readonly defaultExecTimeoutMs?: number;
+  /**
+   * Daytona-side auto-delete delay, in minutes, applied after a sandbox
+   * has been stopped. Production MUST leave this at the default `-1`
+   * (never auto-delete) so the lifecycle janitor (#51) owns destroy
+   * timing. Conformance / vendor-regression tests should set a small
+   * positive value (e.g. 5) so a crashed test run doesn't leak sandboxes
+   * against the account's concurrent-sandbox quota; pause/resume still
+   * works because the cycle completes well before the timer fires.
+   * `0` would auto-delete on stop, which breaks pause/resume — don't.
+   */
+  readonly autoDeleteIntervalMinutes?: number;
 }
 
 const DEFAULT_IMAGE = 'node:22-bookworm';
@@ -86,6 +97,7 @@ export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
   });
   const defaultImage = config.defaultImage ?? DEFAULT_IMAGE;
   const defaultExecTimeoutMs = config.defaultExecTimeoutMs ?? DEFAULT_EXEC_TIMEOUT_MS;
+  const autoDeleteInterval = config.autoDeleteIntervalMinutes ?? -1;
   const copies = new Map<WorkingCopyId, WorkingCopyRecord>();
 
   function getRecord(id: WorkingCopyId): Result<WorkingCopyRecord, SandboxError> {
@@ -220,14 +232,15 @@ export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
             ...(config.networkAllowList !== undefined
               ? { networkAllowList: config.networkAllowList, networkBlockAll: true }
               : {}),
-            // Non-ephemeral so OUR lifecycle janitor (#51) controls
-            // pause/archive/destroy transitions instead of Daytona's
-            // auto-delete kicking in when we stop the sandbox for
-            // pause. autoDeleteInterval: -1 disables auto-delete; the
-            // harness explicitly destroys via destroyWorkingCopy on
-            // failure paths and on the destroy-timeout janitor sweep.
+            // Non-ephemeral so pause/resume actually preserves filesystem
+            // state — ephemeral sandboxes get deleted on stop, which would
+            // break our pause primitive. autoDeleteInterval (in minutes)
+            // is a Daytona-side safety net: in prod we disable it (-1)
+            // and let the lifecycle janitor (#51) own destroy; in
+            // conformance tests we set a small positive value so leaked
+            // test sandboxes can't pile up against the account quota.
             ephemeral: false,
-            autoDeleteInterval: -1,
+            autoDeleteInterval,
             labels: { 'zuno.session-id': input.sessionId, 'zuno.branch': input.branchName },
           },
           { timeout: 120 },

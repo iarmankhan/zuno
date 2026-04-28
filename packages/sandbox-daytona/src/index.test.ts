@@ -17,7 +17,16 @@ describe.skipIf(!enabled)('Daytona Sandbox conformance (RUN_REAL_VENDOR=1)', () 
 
   beforeAll(async () => {
     if (apiKey === undefined) throw new Error('unreachable: gate above');
-    sandbox = createDaytonaSandbox({ apiKey, apiUrl });
+    // 5-minute Daytona-side auto-delete timer is a safety net: a crashed
+    // conformance test can't leak sandboxes against the account's
+    // concurrent-sandbox quota. The pause/resume spec completes in
+    // seconds, well within the 5-minute window. Production leaves this
+    // unset (-1, never) so the lifecycle janitor owns destroy timing.
+    sandbox = createDaytonaSandbox({
+      apiKey,
+      apiUrl,
+      autoDeleteIntervalMinutes: 5,
+    });
     const provision = await sandbox.provisionWorkspace({});
     if (!provision.isOk()) throw new Error(`provision failed: ${JSON.stringify(provision.error)}`);
     seedWorkspace = provision.value;
