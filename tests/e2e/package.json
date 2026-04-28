@@ -10,7 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ai-sdk/provider": "^1.1.3",
+    "@ai-sdk/provider": "^3.0.8",
     "@hono/node-server": "^1.13.0",
     "@testcontainers/postgresql": "^10.13.0",
     "@zuno/agent-loop": "workspace:*",
@@ -22,7 +22,7 @@
     "@zuno/shared": "workspace:*",
     "@zuno/skills": "workspace:*",
     "@zuno/storage": "workspace:*",
-    "ai": "4.3.19",
+    "ai": "6.0.168",
     "hono": "^4.6.0",
     "neverthrow": "^8.1.0",
     "pg": "^8.13.0"

@@ -15,13 +15,13 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@ai-sdk/provider": "^1.1.0",
+    "@ai-sdk/provider": "^3.0.8",
     "@zuno/memory": "workspace:*",
     "@zuno/sandbox": "workspace:*",
     "@zuno/shared": "workspace:*",
     "@zuno/skills": "workspace:*",
     "@zuno/storage": "workspace:*",
-    "ai": "^4.0.0",
+    "ai": "^6.0.0",
     "neverthrow": "^8.1.0",
     "zod": "^3.23.0"
   },
