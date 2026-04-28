@@ -231,9 +231,14 @@ function makeInMemoryStorage(): InMemoryStorage {
     incrementMemoryHits: notImpl('incrementMemoryHits'),
     mapThread: notImpl('mapThread'),
     getSessionForThread: notImpl('getSessionForThread'),
-    setWorkspaceState: notImpl('setWorkspaceState'),
-    touchActivity: notImpl('touchActivity'),
-    listSessionsByWorkspaceState: notImpl('listSessionsByWorkspaceState'),
+    // Lifecycle methods (#50): the loop calls touchActivity on every
+    // turn boundary; stubbed as no-op-success so tests don't have to
+    // implement them. setWorkspaceState fires only on lazy-provision +
+    // resume paths, neither of which the loop tests exercise (no
+    // sandbox-touching tools, or workingCopyId is pre-attached).
+    setWorkspaceState: () => Promise.resolve(ok(undefined)),
+    touchActivity: () => Promise.resolve(ok(undefined)),
+    listSessionsByWorkspaceState: () => Promise.resolve(ok([])),
     transaction: notImpl('transaction'),
     close: () => Promise.resolve(),
   };

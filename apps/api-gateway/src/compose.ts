@@ -56,7 +56,18 @@ export function compose(env: Env): Composed {
   });
   const model = composeModel(env);
   const tokenAdapter = createTokenAdapter(env.MODEL_PROVIDER, env.MODEL_ID);
-  const agentLoop = createAgentLoop({ storage, sandbox, memory, skills, model, tokenAdapter });
+  // Lazy provisioning (#50) lives in the loop now — wire the same
+  // sandbox env policy through so org_secrets + the strict allowlist
+  // both reach the new working copy whenever it's created on demand.
+  const agentLoop = createAgentLoop({
+    storage,
+    sandbox,
+    memory,
+    skills,
+    model,
+    tokenAdapter,
+    sandboxEnvPolicy,
+  });
   const betterAuth = createBetterAuthInstance({
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,

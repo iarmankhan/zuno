@@ -1,3 +1,4 @@
+import { err } from 'neverthrow';
 import {
   messageId as brandMessageId,
   newId,
@@ -6,6 +7,7 @@ import {
   type SessionId,
   type Tool,
   type ToolContext,
+  type WorkingCopyId,
 } from '@zuno/shared';
 import type { Storage, UIMessagePart } from '@zuno/storage/interface';
 import { dispatchTool } from './built-in-tools.js';
@@ -20,6 +22,21 @@ export interface DispatchedToolCall {
 }
 
 /**
+ * Tools that need a sandbox working copy. When the agent calls one of
+ * these and the session has no WC attached, the lazy-provision callback
+ * fires before dispatch. `delegate_task` inherits its parent's WC and
+ * the memory tool / load_skill don't touch the sandbox.
+ */
+const SANDBOX_TOOLS: ReadonlySet<string> = new Set([
+  'read',
+  'write',
+  'edit',
+  'bash',
+  'fetch',
+  'glob',
+]);
+
+/**
  * Dispatch all tool calls from the assistant message in order, updating the
  * persisted message after each one (so a crash mid-dispatch leaves a partial
  * record we can resume from).
@@ -32,9 +49,19 @@ export async function dispatchAndPersistToolCalls(args: {
   readonly toolCtx: ToolContext;
   readonly initialParts: readonly UIMessagePart[];
   readonly toolCalls: readonly PendingToolCall[];
+  /**
+   * Lazy-provision callback. Called the first time a sandbox-touching
+   * tool is about to dispatch on a session with no WC attached. Returns
+   * the new WC id (or an error message). Pure-LLM turns never invoke
+   * this — `SANDBOX_TOOLS` gates the call site.
+   */
+  readonly ensureWorkspace?: () => Promise<
+    { readonly ok: true; readonly workingCopyId: WorkingCopyId } | { readonly ok: false; readonly reason: string }
+  >;
 }): Promise<readonly DispatchedToolCall[]> {
   const out: DispatchedToolCall[] = [];
   let parts = args.initialParts;
+  let liveCtx = args.toolCtx;
   for (const tc of args.toolCalls) {
     const tcEvent: AgentEvent = {
       kind: 'agent.tool.called',
@@ -46,7 +73,36 @@ export async function dispatchAndPersistToolCalls(args: {
     };
     await args.storage.appendEvent({ sessionId: args.sessionId, event: tcEvent });
 
-    const perCallCtx: ToolContext = { ...args.toolCtx, toolCallId: tc.toolCallId };
+    if (
+      SANDBOX_TOOLS.has(tc.toolName) &&
+      liveCtx.workingCopyId === null &&
+      args.ensureWorkspace !== undefined
+    ) {
+      const ensured = await args.ensureWorkspace();
+      if (!ensured.ok) {
+        const failResult = err({
+          kind: 'tool_failed',
+          toolName: tc.toolName,
+          reason: `lazy-provision failed: ${ensured.reason}`,
+          retryable: false,
+        });
+        const result: unknown = { error: failResult.isErr() ? failResult.error : null };
+        parts = partsAfterToolResult(parts, tc.toolCallId, result);
+        await args.storage.updateMessageParts(args.messageId, parts);
+        await args.storage.appendEvent({
+          sessionId: args.sessionId,
+          event: {
+            kind: 'agent.tool.completed',
+            payload: { toolCallId: tc.toolCallId, status: 'error', summary: ensured.reason },
+          },
+        });
+        out.push({ toolCallId: tc.toolCallId, toolName: tc.toolName, args: tc.args, status: 'error', result });
+        continue;
+      }
+      liveCtx = { ...liveCtx, workingCopyId: ensured.workingCopyId };
+    }
+
+    const perCallCtx: ToolContext = { ...liveCtx, toolCallId: tc.toolCallId };
     const dispatched = await dispatchTool(args.tools, tc.toolName, tc.args, perCallCtx);
     let result: unknown;
     let status: 'ok' | 'error';

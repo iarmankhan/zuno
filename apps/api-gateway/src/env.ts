@@ -42,6 +42,25 @@ const EnvSchema = z
       .optional(),
     CRON_INTERNAL_TOKEN: z.string().min(1),
     ZUNO_DEV_AUTH_BYPASS: z.string().optional(),
+
+    // Sandbox lifecycle thresholds (#50). The lifecycle janitor (#51)
+    // walks active → idle → paused → archived → destroyed by checking
+    // `last_activity_at` against these. Defaults match the M2 brief:
+    //   IDLE_TIMEOUT     5 min   — pause idle workspaces (cheap)
+    //   ARCHIVE_TIMEOUT  24 hr   — move filesystem to cost-effective storage
+    //   DESTROY_TIMEOUT  7 days  — fully destroy; future follow-up restores from messages only
+    WORKSPACE_IDLE_TIMEOUT_MS: z.coerce.number().int().positive().default(5 * 60 * 1000),
+    WORKSPACE_ARCHIVE_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(24 * 60 * 60 * 1000),
+    WORKSPACE_DESTROY_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(7 * 24 * 60 * 60 * 1000),
+
     PORT: z.coerce.number().int().positive().default(8080),
   })
   .superRefine((env, ctx) => {

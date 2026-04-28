@@ -23,3 +23,9 @@ export {
   heuristicTokenAdapter,
   type TokenAdapter,
 } from './token-adapter.js';
+export {
+  ensureWorkspaceReady,
+  type ProvisionDeps,
+  type ProvisionError,
+  type SandboxEnvPolicy,
+} from './provision.js';

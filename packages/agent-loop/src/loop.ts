@@ -25,6 +25,7 @@ import {
 } from './loop-context.js';
 import { dispatchAndPersistToolCalls } from './loop-dispatch.js';
 import { buildAssistantParts, type PendingToolCall } from './message-parts.js';
+import { ensureWorkspaceReady } from './provision.js';
 import { classifyStreamError, cleanupTerminalWorkingCopy, markFailed } from './stream-error.js';
 
 export interface RunTurnInput {
@@ -289,11 +290,28 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
           toolCtx,
           initialParts: parts,
           toolCalls: pendingToolCalls,
+          // Lazy-provision callback (#50). Fires only for SANDBOX_TOOLS
+          // when the session has no working copy yet — pure-LLM turns
+          // (greetings, reasoning, …) skip this entirely. The session
+          // row is re-read here so we transition out of whatever state
+          // it's in: 'none' → fresh, 'idle' → flip to active, …
+          ensureWorkspace: async () => {
+            const fresh = await deps.storage.getSession(input.sessionId);
+            if (!fresh.isOk()) {
+              return { ok: false, reason: `getSession failed: ${JSON.stringify(fresh.error)}` };
+            }
+            const ensured = await ensureWorkspaceReady(deps, fresh.value);
+            if (!ensured.isOk()) return { ok: false, reason: ensured.error.reason };
+            return { ok: true, workingCopyId: ensured.value.workingCopyId };
+          },
         });
       }
 
       budget.consumeIteration();
       await deps.storage.setSessionIterations(input.sessionId, budget.snapshot().iterationsUsed);
+      // Bump last_activity_at on every turn boundary — drives the
+      // lifecycle janitor's idle-timeout transitions (#51).
+      await deps.storage.touchActivity(input.sessionId);
 
       // Sub-agent dispatch: if any successful delegate_task call landed this
       // turn, transition to waiting_on_children and yield. The worker

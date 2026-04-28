@@ -13,10 +13,9 @@ import {
   orgId,
   sessionId as brandSessionId,
   userId,
-  type SessionId,
 } from '@zuno/shared';
-import type { Sandbox, SandboxError } from '@zuno/sandbox/interface';
-import type { Session, Storage } from '@zuno/storage/interface';
+import type { Sandbox } from '@zuno/sandbox/interface';
+import type { Storage } from '@zuno/storage/interface';
 import type { SandboxEnvPolicy } from './compose.js';
 
 // `.strict()` so any stray field — like the old `repoUrl` / `defaultBranch`
@@ -138,25 +137,11 @@ export function buildRoutes(deps: RouteDeps): Hono {
     if (!created.isOk()) return c.json({ error: 'storage_failed', reason: JSON.stringify(created.error) }, 500);
     const session = created.value;
 
-    const provisioned = await provisionForSession(deps, session);
-    if (!provisioned.ok) {
-      await deps.storage.updateSessionState(session.id, {
-        kind: 'failed',
-        reason: provisioned.detail,
-      });
-      await deps.storage.appendEvent({
-        sessionId: session.id,
-        event: {
-          kind: 'agent.run.failed',
-          payload: { reason: 'sandbox_unrecoverable', retryEligible: false },
-        },
-      });
-      return c.json(
-        { error: 'sandbox_unrecoverable', reason: provisioned.detail, sessionId: session.id },
-        500,
-      );
-    }
-
+    // Lazy provisioning (#50). Sessions start in workspace_state='none'
+    // with NO sandbox attached; the agent loop's dispatchTool spins one
+    // up on first sandbox-touching tool call (bash/read/write/edit/
+    // glob/fetch). Pure-LLM turns ("hello", reasoning, …) never pay
+    // sandbox cost.
     const appended = await deps.storage.appendMessage({
       sessionId: session.id,
       role: 'user',
@@ -257,6 +242,8 @@ export function buildRoutes(deps: RouteDeps): Hono {
     });
     if (!appended.isOk()) return c.json({ error: 'storage_failed', reason: JSON.stringify(appended.error) }, 500);
     await deps.storage.updateSessionState(sid, { kind: 'running' });
+    // Inbound user message resets the lifecycle idle timer (#50/#51).
+    await deps.storage.touchActivity(sid);
     return c.json({ messageId: appended.value.id });
   });
 
@@ -406,122 +393,11 @@ export function buildRoutes(deps: RouteDeps): Hono {
   return app;
 }
 
-type ProvisionResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly detail: string };
-
-/**
- * Provision an empty working copy for a session.
- *
- * The workspace is keyed `(orgId, sandboxKind)` — one record per org per
- * sandbox vendor, reused across sessions. The working copy is fresh per
- * session: a container running the base image with `/workspace` empty.
- * Cloning is the agent's job via `bash`. Credentials reach the container
- * via `env`, sourced from a strict allowlist (`SANDBOX_ENV_PASSTHROUGH`)
- * merged with org_secrets — DB values win on collision.
- */
-async function provisionForSession(deps: RouteDeps, session: Session): Promise<ProvisionResult> {
-  const sandboxKind = 'local-docker';
-
-  const provisioned = await deps.sandbox.provisionWorkspace({});
-  if (!provisioned.isOk()) {
-    return { ok: false, detail: sandboxFailureDetail('provisionWorkspace', provisioned.error) };
-  }
-
-  const upsert = await deps.storage.upsertWorkspace({
-    orgId: session.orgId,
-    sandboxKind,
-    sandboxRef: provisioned.value.sandboxRef,
-    baseSnapshot: provisioned.value.baseSnapshot,
-    status: 'ready',
-  });
-  if (!upsert.isOk()) {
-    return { ok: false, detail: `storage.upsertWorkspace failed: ${JSON.stringify(upsert.error)}` };
-  }
-
-  const envResult = await buildSandboxEnv(deps, session);
-  if (!envResult.ok) return { ok: false, detail: envResult.detail };
-
-  const wcSandbox = await deps.sandbox.createWorkingCopy({
-    workspaceId: upsert.value.id,
-    sessionId: session.id,
-    fromSnapshot: provisioned.value.baseSnapshot,
-    branchName: deriveBranchName(session.id),
-    env: envResult.env,
-  });
-  if (!wcSandbox.isOk()) {
-    return { ok: false, detail: sandboxFailureDetail('createWorkingCopy', wcSandbox.error) };
-  }
-
-  const wcRow = await deps.storage.createWorkingCopy({
-    workspaceId: upsert.value.id,
-    sessionId: session.id,
-    sandboxRef: wcSandbox.value.sandboxRef,
-    branchName: deriveBranchName(session.id),
-  });
-  if (!wcRow.isOk()) {
-    return { ok: false, detail: `storage.createWorkingCopy failed: ${JSON.stringify(wcRow.error)}` };
-  }
-
-  const linked = await deps.storage.setSessionWorkspace(
-    session.id,
-    upsert.value.id,
-    wcRow.value.id,
-  );
-  if (!linked.isOk()) {
-    return { ok: false, detail: `storage.setSessionWorkspace failed: ${JSON.stringify(linked.error)}` };
-  }
-
-  return { ok: true };
-}
-
-function sandboxFailureDetail(method: string, e: SandboxError): string {
-  return `sandbox.${method} failed: ${e.kind}${'reason' in e ? `: ${e.reason}` : ''}`;
-}
-
-function deriveBranchName(sid: SessionId): string {
-  return `agent/zuno-${String(sid).slice(0, 8)}`;
-}
-
-type EnvBuildResult =
-  | { readonly ok: true; readonly env: Readonly<Record<string, string>> }
-  | { readonly ok: false; readonly detail: string };
-
-/**
- * Compose the env map handed to `sandbox.createWorkingCopy`.
- *
- * STRICT ALLOWLIST — `SANDBOX_ENV_PASSTHROUGH` lists the host vars eligible
- * to forward; nothing outside that list is ever copied. This is what keeps
- * gateway secrets (DATABASE_URL / BETTER_AUTH_SECRET / MODEL_API_KEY) from
- * leaking into the agent's container.
- *
- * Org secrets win on collision: `{ ...passthrough, ...orgSecrets }`. If the
- * encryption key isn't configured (`ZUNO_SECRET_ENCRYPTION_KEY` unset),
- * `getOrgSecrets` returns `unavailable`; we fail-open with passthrough-only
- * since the host operator chose not to enable secrets.
- */
-async function buildSandboxEnv(deps: RouteDeps, session: Session): Promise<EnvBuildResult> {
-  const hostEnv = deps.hostEnv ?? process.env;
-  const passthrough: Record<string, string> = {};
-  for (const name of deps.sandboxEnvPolicy.passthroughNames) {
-    const value = hostEnv[name];
-    if (typeof value === 'string') passthrough[name] = value;
-  }
-
-  const secretsResult = await deps.storage.getOrgSecrets(session.orgId);
-  if (!secretsResult.isOk()) {
-    if (secretsResult.error.kind === 'unavailable') {
-      // Encryption key not configured — fail-open with passthrough only.
-      return { ok: true, env: passthrough };
-    }
-    return {
-      ok: false,
-      detail: `storage.getOrgSecrets failed: ${JSON.stringify(secretsResult.error)}`,
-    };
-  }
-
-  return { ok: true, env: { ...passthrough, ...secretsResult.value } };
-}
+// Sandbox provisioning moved to @zuno/agent-loop's lazy-provision path
+// (#50). Session creation no longer touches the sandbox; the harness
+// spins one up the first time the agent calls a sandbox-touching tool.
+// `RouteDeps.sandboxEnvPolicy` + `RouteDeps.hostEnv` are forwarded into
+// `createAgentLoop({ sandboxEnvPolicy, hostEnv, ... })` instead.
 
 interface AdminGuardError {
   readonly ok: false;

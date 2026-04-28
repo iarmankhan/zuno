@@ -8,7 +8,8 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testconta
 import { applyMigrations, createPostgresStorage } from '@zuno/storage';
 import type { Storage } from '@zuno/storage/interface';
 import { buildRoutes } from '@zuno/api-gateway/routes';
-import { createBetterAuthInstance, type BetterAuthInstance } from '@zuno/auth';
+import { createBetterAuthInstance, DEV_ORG_ID, DEV_USER_ID, type BetterAuthInstance } from '@zuno/auth';
+import { ensureWorkspaceReady, type SandboxEnvPolicy } from '@zuno/agent-loop';
 import {
   workingCopyId as brandWorkingCopyId,
   snapshotId as brandSnapshotId,
@@ -34,6 +35,12 @@ interface CapturedEnv {
  * Wraps the e2e stub sandbox but captures the `env` passed to
  * `createWorkingCopy` so the test can assert exactly what reached the
  * sandbox layer.
+ *
+ * After #50, `createWorkingCopy` is called from `ensureWorkspaceReady`
+ * inside @zuno/agent-loop on the FIRST sandbox-touching tool dispatch
+ * — not from POST /agent/runs anymore. Tests drive
+ * `ensureWorkspaceReady` directly to exercise the env-passthrough
+ * contract without needing a full agent run.
  */
 function createSpyingSandbox(workspaceRoot: string, captured: CapturedEnv): Sandbox {
   const inner = createStubSandbox({ workspaceRoot });
@@ -57,7 +64,39 @@ function createSpyingSandbox(workspaceRoot: string, captured: CapturedEnv): Sand
 void brandWorkspaceId;
 void brandSnapshotId;
 
-describe('SANDBOX_ENV_PASSTHROUGH is a strict allowlist (#47)', () => {
+async function newSession(storage: Storage) {
+  const r = await storage.createSession({
+    orgId: DEV_ORG_ID,
+    actor: { kind: 'user', userId: DEV_USER_ID },
+  });
+  if (!r.isOk()) throw new Error(`createSession failed: ${JSON.stringify(r.error)}`);
+  return r.value;
+}
+
+async function seedSecret(
+  storage: Storage,
+  sandbox: Sandbox,
+  betterAuth: BetterAuthInstance,
+  body: { readonly name: string; readonly value: string },
+): Promise<void> {
+  const res = await buildRoutes({
+    storage,
+    sandbox,
+    sandboxEnvPolicy: { passthroughNames: [] },
+    authCfg: { devBypass: true, internalToken: 'x', betterAuth },
+  }).fetch(
+    new Request('http://test/api/secrets', {
+      method: 'POST',
+      headers: { authorization: 'Bearer dev-token', 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  );
+  if (res.status !== 200) {
+    throw new Error(`seedSecret failed: ${String(res.status)} ${await res.text()}`);
+  }
+}
+
+describe('SANDBOX_ENV_PASSTHROUGH is a strict allowlist (#47, exercised via #50 lazy provision)', () => {
   let container: StartedPostgreSqlContainer | undefined;
   let connectionString = '';
   let storage: Storage;
@@ -103,20 +142,7 @@ describe('SANDBOX_ENV_PASSTHROUGH is a strict allowlist (#47)', () => {
     const captured: CapturedEnv = { env: null };
     const sandbox = createSpyingSandbox(workspaceRoot, captured);
 
-    // Seed an org secret via the admin endpoint (proves the full HTTP path).
-    const setSecret = await buildRoutes({
-      storage,
-      sandbox,
-      sandboxEnvPolicy: { passthroughNames: [] },
-      authCfg: { devBypass: true, internalToken: 'x', betterAuth },
-    }).fetch(
-      new Request('http://test/api/secrets', {
-        method: 'POST',
-        headers: { authorization: 'Bearer dev-token', 'content-type': 'application/json' },
-        body: JSON.stringify({ name: 'GH_TOKEN', value: 'ghp_secret_value' }),
-      }),
-    );
-    expect(setSecret.status).toBe(200);
+    await seedSecret(storage, sandbox, betterAuth, { name: 'GH_TOKEN', value: 'ghp_secret_value' });
 
     const hostEnv: Record<string, string> = {
       // Listed in passthrough — should reach the sandbox.
@@ -130,23 +156,14 @@ describe('SANDBOX_ENV_PASSTHROUGH is a strict allowlist (#47)', () => {
       // Not listed and not a known gateway secret — must also be excluded.
       RANDOM_HOST_VAR: 'should-never-appear',
     };
+    const policy: SandboxEnvPolicy = { passthroughNames: ['HTTP_PROXY', 'NO_PROXY'] };
 
-    const app = buildRoutes({
-      storage,
-      sandbox,
-      sandboxEnvPolicy: { passthroughNames: ['HTTP_PROXY', 'NO_PROXY'] },
-      authCfg: { devBypass: true, internalToken: 'x', betterAuth },
-      hostEnv,
-    });
-
-    const res = await app.fetch(
-      new Request('http://test/agent/runs', {
-        method: 'POST',
-        headers: { authorization: 'Bearer dev-token', 'content-type': 'application/json' },
-        body: JSON.stringify({ prompt: 'hi' }),
-      }),
+    const session = await newSession(storage);
+    const ensured = await ensureWorkspaceReady(
+      { storage, sandbox, sandboxEnvPolicy: policy, hostEnv },
+      session,
     );
-    expect(res.status).toBe(200);
+    expect(ensured.isOk()).toBe(true);
 
     const env = captured.env;
     expect(env).not.toBeNull();
@@ -161,7 +178,6 @@ describe('SANDBOX_ENV_PASSTHROUGH is a strict allowlist (#47)', () => {
     expect(env['BETTER_AUTH_SECRET']).toBeUndefined();
     expect(env['MODEL_API_KEY']).toBeUndefined();
     expect(env['RANDOM_HOST_VAR']).toBeUndefined();
-    // Listed but absent — shouldn't be present as undefined string.
     expect(env['NO_PROXY']).toBeUndefined();
   });
 
@@ -170,35 +186,22 @@ describe('SANDBOX_ENV_PASSTHROUGH is a strict allowlist (#47)', () => {
     const captured: CapturedEnv = { env: null };
     const sandbox = createSpyingSandbox(workspaceRoot, captured);
 
-    await buildRoutes({
-      storage,
-      sandbox,
-      sandboxEnvPolicy: { passthroughNames: [] },
-      authCfg: { devBypass: true, internalToken: 'x', betterAuth },
-    }).fetch(
-      new Request('http://test/api/secrets', {
-        method: 'POST',
-        headers: { authorization: 'Bearer dev-token', 'content-type': 'application/json' },
-        body: JSON.stringify({ name: 'HTTP_PROXY', value: 'http://db-wins:9999' }),
-      }),
-    );
-
-    const app = buildRoutes({
-      storage,
-      sandbox,
-      sandboxEnvPolicy: { passthroughNames: ['HTTP_PROXY'] },
-      authCfg: { devBypass: true, internalToken: 'x', betterAuth },
-      hostEnv: { HTTP_PROXY: 'http://host-loses:8080' },
+    await seedSecret(storage, sandbox, betterAuth, {
+      name: 'HTTP_PROXY',
+      value: 'http://db-wins:9999',
     });
 
-    const res = await app.fetch(
-      new Request('http://test/agent/runs', {
-        method: 'POST',
-        headers: { authorization: 'Bearer dev-token', 'content-type': 'application/json' },
-        body: JSON.stringify({ prompt: 'hi' }),
-      }),
+    const session = await newSession(storage);
+    const ensured = await ensureWorkspaceReady(
+      {
+        storage,
+        sandbox,
+        sandboxEnvPolicy: { passthroughNames: ['HTTP_PROXY'] },
+        hostEnv: { HTTP_PROXY: 'http://host-loses:8080' },
+      },
+      session,
     );
-    expect(res.status).toBe(200);
+    expect(ensured.isOk()).toBe(true);
     expect(captured.env?.['HTTP_PROXY']).toBe('http://db-wins:9999');
   });
 
@@ -213,7 +216,6 @@ describe('SANDBOX_ENV_PASSTHROUGH is a strict allowlist (#47)', () => {
       sandboxEnvPolicy: { passthroughNames: [] },
       authCfg: { devBypass: true, internalToken: 'x', betterAuth },
     });
-
     await adminApp.fetch(
       new Request('http://test/api/secrets', {
         method: 'POST',
@@ -230,21 +232,12 @@ describe('SANDBOX_ENV_PASSTHROUGH is a strict allowlist (#47)', () => {
     );
     expect(removed.status).toBe(200);
 
-    const app = buildRoutes({
-      storage,
-      sandbox,
-      sandboxEnvPolicy: { passthroughNames: [] },
-      authCfg: { devBypass: true, internalToken: 'x', betterAuth },
-      hostEnv: {},
-    });
-    const res = await app.fetch(
-      new Request('http://test/agent/runs', {
-        method: 'POST',
-        headers: { authorization: 'Bearer dev-token', 'content-type': 'application/json' },
-        body: JSON.stringify({ prompt: 'hi' }),
-      }),
+    const session = await newSession(storage);
+    const ensured = await ensureWorkspaceReady(
+      { storage, sandbox, sandboxEnvPolicy: { passthroughNames: [] }, hostEnv: {} },
+      session,
     );
-    expect(res.status).toBe(200);
+    expect(ensured.isOk()).toBe(true);
     expect(captured.env?.['OLD_TOKEN']).toBeUndefined();
   });
 });

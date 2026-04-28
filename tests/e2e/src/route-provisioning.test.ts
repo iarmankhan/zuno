@@ -86,7 +86,13 @@ describe('POST /agent/runs — workspace provisioning (#22)', () => {
     await storage.close();
   });
 
-  it('creates session + workspace + empty working copy linked via setSessionWorkspace', async () => {
+  it('creates session in workspace_state="none" with NO working copy (lazy provision lands at first tool call)', async () => {
+    // Lazy provisioning (#50): POST /agent/runs no longer touches the
+    // sandbox — pure-LLM turns ("hello") never pay sandbox cost. The
+    // first sandbox-touching tool call (bash/read/write/edit/glob/fetch)
+    // is what triggers ensureWorkspaceReady on the agent-loop side.
+    // The route's only job here is the session row + the prompt
+    // message; the sandbox stays untouched.
     const workspaceRoot = await mkdtemp(join(tmpdir(), 'zuno-route-'));
     const sandbox = createStubSandbox({ workspaceRoot });
 
@@ -111,8 +117,8 @@ describe('POST /agent/runs — workspace provisioning (#22)', () => {
     const sess = await storage.getSession(brandSessionId(body.sessionId));
     expect(sess.isOk()).toBe(true);
     if (sess.isOk()) {
-      expect(sess.value.workspaceId).not.toBeNull();
-      expect(sess.value.workingCopyId).not.toBeNull();
+      expect(sess.value.workspaceState).toBe('none');
+      expect(sess.value.workingCopyId).toBeNull();
       expect(sess.value.state.kind).toBe('running');
     }
   });
