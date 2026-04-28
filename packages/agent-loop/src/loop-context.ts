@@ -44,7 +44,14 @@ export async function loadSession(
   sessionId: Session['id'],
 ): Promise<Session | null> {
   const r = await storage.getSession(sessionId);
-  return r.isOk() ? r.value : null;
+  if (r.isOk()) return r.value;
+  // Surface the real storage error instead of silently collapsing to null.
+  // Otherwise runTurn maps every storage failure to `session_not_found`,
+  // hiding schema/parse/connection failures behind a misleading label.
+  console.warn(
+    `[zuno/agent-loop] loadSession(${String(sessionId)}) failed: ${JSON.stringify(r.error)}`,
+  );
+  return null;
 }
 
 export async function loadCoreMessages(

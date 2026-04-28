@@ -93,11 +93,32 @@ export function startWorker(
     // can immediately re-run them. For sessions in running with a fresh
     // heartbeat, no claim — they're being executed by the same/another worker.
     const reaped = await storage.reapStaleSessions(heartbeatStaleMs);
-    if (reaped.isOk() && reaped.value.length > 0) {
-      const target = reaped.value[0];
-      if (target !== undefined) {
-        await agentLoop.runTurn({ sessionId: target });
+    if (!reaped.isOk()) {
+      console.warn('[zuno/worker] reapStaleSessions failed:', JSON.stringify(reaped.error));
+      return;
+    }
+    if (reaped.value.length === 0) return;
+    const target = reaped.value[0];
+    if (target === undefined) return;
+    console.warn(`[zuno/worker] claimed session=${String(target)} → runTurn`);
+    try {
+      const r = await agentLoop.runTurn({ sessionId: target });
+      if (r.isOk()) {
+        console.warn(
+          `[zuno/worker] session=${String(target)} → outcome=${r.value.outcome.kind}` +
+            (r.value.outcome.kind === 'failed' ? ` reason=${r.value.outcome.reason}` : ''),
+        );
+      } else {
+        console.warn(
+          `[zuno/worker] session=${String(target)} → runTurn err=${r.error.kind}` +
+            ('reason' in r.error ? ` reason=${r.error.reason}` : ''),
+        );
       }
+    } catch (e) {
+      console.error(
+        `[zuno/worker] session=${String(target)} → runTurn THREW:`,
+        e instanceof Error ? `${e.message}\n${e.stack ?? ''}` : String(e),
+      );
     }
   }
 

@@ -119,7 +119,6 @@ async function startFreshRun(thread: StartFreshRunThread, rawText: string): Prom
     return;
   }
   await thread.subscribe();
-  await thread.post(`▶ Started run \`${created.sessionId}\`. Live updates here.`);
   startBridge(thread.id, brandSessionId(created.sessionId), (post) =>
     threadPostToSlack(thread, post),
   );
@@ -223,10 +222,13 @@ async function threadPostToSlack(thread: ThreadLike, post: ThreadPost): Promise<
       await thread.post(formatPlanProgress(post));
       return;
     case 'typing':
-      // Slack auto-clears after ~10s; the bridge re-asserts on every
-      // agent.turn.started so the dot stays visible while the bot is
-      // working. No "stop typing" call — let it lapse on idle.
-      await thread.startTyping('zuno is working…');
+      // Slack auto-clears the typing indicator after ~10s; the bridge
+      // re-asserts on every agent.turn.started so the dot stays visible
+      // while the bot is working. No "stop typing" call — let it lapse
+      // on idle. Don't pass a status string: Chat SDK posts it as a
+      // visible message in addition to the native indicator (Slack
+      // shows "Zuno is typing…" natively).
+      await thread.startTyping();
       return;
     case 'run_completed':
       await thread.post(`✅ ${post.detail}`);
