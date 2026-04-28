@@ -4,13 +4,30 @@ import type { SessionId, SnapshotId, WorkingCopyId, WorkspaceId } from '@zuno/sh
 
 export type { SnapshotId } from '@zuno/shared';
 
+/**
+ * Vendor-side handle to an archived working copy. Opaque to the harness:
+ * Daytona sees an archive id, E2B sees an object-store key, Docker sees
+ * an image tag. The sandbox impl that wrote the value is the only one
+ * that knows how to use it. The harness round-trips it through storage
+ * (`Session.archiveRef`) and hands it back to `restoreFromArchive`.
+ */
+export type ArchiveRef = string & { readonly __brand: 'ArchiveRef' };
+export const archiveRef = (s: string): ArchiveRef => s as ArchiveRef;
+
 export type SandboxError =
   | { readonly kind: 'not_provisioned'; readonly reason: string }
   | { readonly kind: 'unhealthy'; readonly reason: string }
   | { readonly kind: 'timeout'; readonly reason: string }
   | { readonly kind: 'permission_denied'; readonly reason: string }
   | { readonly kind: 'unavailable'; readonly reason: string }
-  | { readonly kind: 'execution_failed'; readonly reason: string };
+  | { readonly kind: 'execution_failed'; readonly reason: string }
+  /**
+   * Returned by impls that don't support a particular lifecycle op —
+   * notably local-docker has no archive primitive. The lifecycle
+   * janitor handles this by skipping the affected transition (e.g.
+   * paused → archived → destroyed collapses to paused → destroyed).
+   */
+  | { readonly kind: 'unsupported_operation'; readonly reason: string };
 
 export interface ProvisionWorkspaceInput {
   /**
@@ -129,6 +146,33 @@ export interface Sandbox {
   destroyWorkingCopy(id: WorkingCopyId): Promise<Result<void, SandboxError>>;
   pauseWorkingCopy(id: WorkingCopyId): Promise<Result<void, SandboxError>>;
   resumeWorkingCopy(id: WorkingCopyId): Promise<Result<void, SandboxError>>;
+
+  /**
+   * Archive the working copy's filesystem state and tear down the
+   * running sandbox. Cheaper than keeping the WC paused for hours-to-
+   * days idle. Returns a vendor-opaque `ArchiveRef` the harness will
+   * persist on `Session.archiveRef` and hand back to
+   * `restoreFromArchive` when a follow-up message arrives.
+   *
+   * Impls that have no archive primitive (e.g. local-docker dev
+   * driver) MUST return `Result.err({ kind: 'unsupported_operation' })`
+   * — the lifecycle janitor (#51) handles that by collapsing the
+   * paused → archived → destroyed chain into paused → destroyed.
+   */
+  archiveWorkingCopy(id: WorkingCopyId): Promise<Result<ArchiveRef, SandboxError>>;
+
+  /**
+   * Restore a working copy from a previously-archived ref. Returns the
+   * NEW working-copy id the harness should use going forward; the old
+   * id from before the archive is dead.
+   *
+   * Impls without archive support MUST return `unsupported_operation`.
+   * The lifecycle resume flow handles a corrupted/lost archive (any
+   * other error) by falling back to a fresh provision — conversation
+   * context is in the messages table, so the agent picks up cleanly
+   * even when the filesystem state is gone.
+   */
+  restoreFromArchive(ref: ArchiveRef): Promise<Result<WorkingCopyId, SandboxError>>;
 
   readFile(id: WorkingCopyId, input: ReadInput): Promise<Result<ReadOutput, SandboxError>>;
   writeFile(id: WorkingCopyId, input: WriteInput): Promise<Result<WriteOutput, SandboxError>>;

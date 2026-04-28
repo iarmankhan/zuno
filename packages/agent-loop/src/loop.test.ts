@@ -250,6 +250,10 @@ function makeStubSandbox(): Sandbox {
     destroyWorkingCopy: () => Promise.resolve(ok(undefined)),
     pauseWorkingCopy: () => Promise.resolve(ok(undefined)),
     resumeWorkingCopy: () => Promise.resolve(ok(undefined)),
+    archiveWorkingCopy: () =>
+      Promise.resolve(err({ kind: 'unsupported_operation', reason: 'stub' } as const)),
+    restoreFromArchive: () =>
+      Promise.resolve(err({ kind: 'unsupported_operation', reason: 'stub' } as const)),
     readFile: fail,
     writeFile: fail,
     editFile: fail,

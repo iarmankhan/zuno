@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   newId,
   orgId,
+  sessionId as brandSessionId,
   userId,
   workingCopyId as brandWorkingCopyId,
   workspaceId as brandWorkspaceId,
@@ -84,18 +85,15 @@ export function runWorkspaceLifecycleConformance(factory: ConformanceFactory): v
         status: 'ready',
       });
       if (!ws.isOk()) throw new Error('upsertWorkspace failed');
-      const wcId = brandWorkingCopyId(newId());
       await storage.createWorkingCopy({
         workspaceId: ws.value.id,
         sessionId: s.id,
         sandboxRef: 'wc-ref',
         branchName: 'agent/foo',
       });
-      // Manually re-create the WC row so we have an id to attach. Real
-      // production code goes via createWorkingCopy + setSessionWorkspace,
-      // but the conformance test only needs to verify that
-      // setWorkspaceState's workingCopyId param round-trips.
+      void brandWorkingCopyId;
       void brandWorkspaceId;
+      void newId;
 
       const list = await storage.listSessionsByWorkspaceState('none');
       // The session exists in 'none'; flipping it to 'active' with the
@@ -110,13 +108,8 @@ export function runWorkspaceLifecycleConformance(factory: ConformanceFactory): v
     });
 
     it('5. setWorkspaceState on unknown sessionId returns not_found', async () => {
-      const fake = await fixtureSession();
-      // delete the row by transitioning to a state then double-checking
-      // not_found requires an unknown id. Use a synthetic UUID.
-      const r = await storage.setWorkspaceState(
-        fake.id.replace(/[0-9a-f]/gi, '0') as typeof fake.id,
-        'active',
-      );
+      const phantomId = brandSessionId('00000000-0000-7000-8000-0000000005ff');
+      const r = await storage.setWorkspaceState(phantomId, 'active');
       expect(r.isErr()).toBe(true);
       if (r.isErr()) expect(r.error.kind).toBe('not_found');
     });

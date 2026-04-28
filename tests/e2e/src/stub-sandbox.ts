@@ -64,6 +64,10 @@ export function createStubSandbox(cfg: StubSandboxConfig): Sandbox {
     pauseWorkingCopy: async () => ok(undefined),
     resumeWorkingCopy: async () => ok(undefined),
     destroyWorkingCopy: async () => ok(undefined),
+    archiveWorkingCopy: async () =>
+      err({ kind: 'unsupported_operation', reason: 'stub sandbox' } as const),
+    restoreFromArchive: async () =>
+      err({ kind: 'unsupported_operation', reason: 'stub sandbox' } as const),
 
     readFile: async (
       _id,

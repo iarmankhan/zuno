@@ -8,6 +8,7 @@ import {
   type WorkspaceId,
 } from '@zuno/shared';
 import type {
+  ArchiveRef,
   CreateWorkingCopyInput,
   EditInput,
   EditOutput,
@@ -182,6 +183,29 @@ export function createDockerSandbox(config: DockerSandboxConfig = {}): Sandbox {
       const r = await runDocker(['start', rec.containerName], { timeoutMs: 30_000 });
       if (r.exitCode !== 0) return err(failed(`start failed: ${r.stderr}`));
       return ok(undefined);
+    },
+
+    async archiveWorkingCopy(_id: WorkingCopyId): Promise<Result<ArchiveRef, SandboxError>> {
+      // local-docker has no archive primitive — `docker commit` would
+      // produce an image, but we don't have a registry to push it to,
+      // and the lifecycle janitor (#51) handles unsupported_operation
+      // by collapsing paused → archived → destroyed into paused →
+      // destroyed. Dev-only adapter; production runs Daytona.
+      void _id;
+      return err({
+        kind: 'unsupported_operation',
+        reason:
+          'local-docker has no archive primitive; lifecycle janitor will destroy on the archive timeout instead',
+      });
+    },
+
+    async restoreFromArchive(_ref: ArchiveRef): Promise<Result<WorkingCopyId, SandboxError>> {
+      // Mirrors archiveWorkingCopy — there's no archive to restore.
+      void _ref;
+      return err({
+        kind: 'unsupported_operation',
+        reason: 'local-docker cannot restore from archive (no archive primitive)',
+      });
     },
 
     async readFile(id: WorkingCopyId, input: ReadInput): Promise<Result<ReadOutput, SandboxError>> {

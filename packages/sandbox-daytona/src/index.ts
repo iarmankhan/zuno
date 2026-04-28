@@ -7,25 +7,27 @@ import {
   workspaceId as brandWorkspaceId,
   type WorkingCopyId,
 } from '@zuno/shared';
-import type {
-  CreateWorkingCopyInput,
-  EditInput,
-  EditOutput,
-  ExecInput,
-  ExecOutput,
-  FetchInput,
-  FetchOutput,
-  GlobInput,
-  GlobOutput,
-  ProvisionedWorkingCopy,
-  ProvisionedWorkspace,
-  ProvisionWorkspaceInput,
-  ReadInput,
-  ReadOutput,
-  Sandbox,
-  SandboxError,
-  WriteInput,
-  WriteOutput,
+import {
+  archiveRef as brandArchiveRef,
+  type ArchiveRef,
+  type CreateWorkingCopyInput,
+  type EditInput,
+  type EditOutput,
+  type ExecInput,
+  type ExecOutput,
+  type FetchInput,
+  type FetchOutput,
+  type GlobInput,
+  type GlobOutput,
+  type ProvisionedWorkingCopy,
+  type ProvisionedWorkspace,
+  type ProvisionWorkspaceInput,
+  type ReadInput,
+  type ReadOutput,
+  type Sandbox,
+  type SandboxError,
+  type WriteInput,
+  type WriteOutput,
 } from '@zuno/sandbox/interface';
 
 export interface DaytonaSandboxConfig {
@@ -218,9 +220,14 @@ export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
             ...(config.networkAllowList !== undefined
               ? { networkAllowList: config.networkAllowList, networkBlockAll: true }
               : {}),
-            // Ephemeral by default — destroyWorkingCopy is the explicit teardown,
-            // but if the harness crashes Daytona will reap.
-            ephemeral: true,
+            // Non-ephemeral so OUR lifecycle janitor (#51) controls
+            // pause/archive/destroy transitions instead of Daytona's
+            // auto-delete kicking in when we stop the sandbox for
+            // pause. autoDeleteInterval: -1 disables auto-delete; the
+            // harness explicitly destroys via destroyWorkingCopy on
+            // failure paths and on the destroy-timeout janitor sweep.
+            ephemeral: false,
+            autoDeleteInterval: -1,
             labels: { 'zuno.session-id': input.sessionId, 'zuno.branch': input.branchName },
           },
           { timeout: 120 },
@@ -267,21 +274,70 @@ export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
     },
 
     async pauseWorkingCopy(id: WorkingCopyId): Promise<Result<void, SandboxError>> {
-      // Daytona's stop+start is intended for cost-saving on long-idle
-      // sandboxes; calling it on `ephemeral: true` sandboxes is unreliable
-      // (auto-archive / auto-delete intervals can race with start). For now
-      // pause/resume are no-ops — files persist trivially because the
-      // sandbox keeps running. Wire to daytona.stop/start once we move to
-      // non-ephemeral sandboxes for long-running tasks.
       const r = getRecord(id);
       if (r.isErr()) return err(r.error);
-      return ok(undefined);
+      try {
+        await daytona.stop(r.value.sandbox);
+        return ok(undefined);
+      } catch (e) {
+        return err(failed(`daytona.stop failed: ${stringifyError(e)}`));
+      }
     },
 
     async resumeWorkingCopy(id: WorkingCopyId): Promise<Result<void, SandboxError>> {
       const r = getRecord(id);
       if (r.isErr()) return err(r.error);
-      return ok(undefined);
+      try {
+        await daytona.start(r.value.sandbox);
+        // After restart the sandbox VM is booting again — wait until
+        // it accepts commands before returning, mirroring
+        // createWorkingCopy's waitUntilStarted call.
+        await r.value.sandbox.waitUntilStarted(60);
+        return ok(undefined);
+      } catch (e) {
+        return err(failed(`daytona.start failed: ${stringifyError(e)}`));
+      }
+    },
+
+    async archiveWorkingCopy(
+      id: WorkingCopyId,
+    ): Promise<Result<ArchiveRef, SandboxError>> {
+      // Daytona requires a stopped sandbox before .archive(). The
+      // sandbox.id is durable across archive — the harness stores it as
+      // the ArchiveRef and feeds it back to restoreFromArchive.
+      const r = getRecord(id);
+      if (r.isErr()) return err(r.error);
+      try {
+        await daytona.stop(r.value.sandbox);
+        await r.value.sandbox.archive();
+        const ref = brandArchiveRef(r.value.sandbox.id);
+        copies.delete(id); // local WC id is dead; restore allocates a fresh one.
+        return ok(ref);
+      } catch (e) {
+        return err(failed(`archiveWorkingCopy failed: ${stringifyError(e)}`));
+      }
+    },
+
+    async restoreFromArchive(
+      ref: ArchiveRef,
+    ): Promise<Result<WorkingCopyId, SandboxError>> {
+      try {
+        // ArchiveRef IS the Daytona sandbox id (see archiveWorkingCopy).
+        const sandbox = await daytona.get(String(ref));
+        await daytona.start(sandbox);
+        await sandbox.waitUntilStarted(60);
+        const idValue = brandWorkingCopyId(newId());
+        copies.set(idValue, {
+          sandbox,
+          // Restored WCs lose the original branch label; the harness's
+          // session row carries it independently.
+          branchName: 'restored',
+          snapshotRef: sandbox.snapshot ?? defaultImage,
+        });
+        return ok(idValue);
+      } catch (e) {
+        return err(failed(`restoreFromArchive failed: ${stringifyError(e)}`));
+      }
     },
 
     async readFile(

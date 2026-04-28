@@ -43,11 +43,13 @@ export default tseslint.config(
     },
   },
   {
-    files: ['packages/shared/src/ids.ts'],
+    files: ['packages/shared/src/ids.ts', 'packages/sandbox/src/interface/index.ts'],
     rules: {
       // Branded ID construction is the canonical use of `as` — there is no
       // runtime way to materialize a Brand<string, X> from a plain string.
-      // This override is scoped to the brand-helpers file only.
+      // Scoped to brand-helpers: shared/ids.ts holds most of them;
+      // sandbox/interface holds `ArchiveRef`, the vendor-opaque handle the
+      // harness round-trips through storage.
       '@typescript-eslint/consistent-type-assertions': 'off',
     },
   },
