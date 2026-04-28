@@ -48,4 +48,34 @@ export async function markFailed(
     },
   });
   await notifyParentOfChildTerminal(deps.storage, sessionId, 'failed', null, detail.slice(0, 200));
+  await cleanupTerminalWorkingCopy(deps, sessionId);
+}
+
+/**
+ * Destroy the sandbox working copy attached to a terminal session. Safe to
+ * call on any session: returns early when the session is a child (parent
+ * still owns the working copy) or when no working copy is attached. Errors
+ * are swallowed + logged — a terminal session must not fail to terminate
+ * because the sandbox vendor is having a moment.
+ *
+ * Splits: a split-derived session has `parent_session_id` set and inherits
+ * the parent's working copy; the parent_session_id check covers that case
+ * too. The original parent's terminal call destroys the WC after the split
+ * chain naturally ends.
+ */
+export async function cleanupTerminalWorkingCopy(
+  deps: AgentLoopDeps,
+  sessionId: SessionId,
+): Promise<void> {
+  const r = await deps.storage.getSession(sessionId);
+  if (!r.isOk()) return;
+  const s = r.value;
+  if (s.parentSessionId !== null) return;
+  if (s.workingCopyId === null) return;
+  const destroy = await deps.sandbox.destroyWorkingCopy(s.workingCopyId);
+  if (!destroy.isOk()) {
+    console.warn(
+      `[zuno/agent-loop] destroyWorkingCopy failed for session=${String(sessionId)}: ${JSON.stringify(destroy.error)}`,
+    );
+  }
 }

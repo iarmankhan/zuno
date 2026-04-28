@@ -1,6 +1,6 @@
 # M2 Breakdown
 
-27 tickets covering the M2 scope from `TECH_SPEC.md §M2`. Numbered `21-` through `49-` (with #25 + #26 collapsed; #28 deleted; #47, #48, #49 added — see notes below).
+29 tickets covering the M2 scope from `TECH_SPEC.md §M2`. Numbered `21-` through `51-` (with #25 + #26 collapsed; #28 deleted; #47, #48, #49 added; #50 + #51 added late-M2 to fix sandbox lifecycle — see notes below).
 
 ## Mid-M2 walk-back (recorded so the breakdown stays honest)
 
@@ -14,9 +14,13 @@ A previous version of this file listed **#28 GitHub App** as the credentials pat
 
 The previous platform (Kai) shipped without evals; quality drifted silently. **#48 (regression eval corpus + Langfuse experiments + PR-gate)** and **#49 (evalite skill / loop unit-evals)** added to M2. These are layer 1 + layer 2 of a three-layer eval stack; layer 3 (SWE-bench-Lite via Inspect AI nightly) is M3. Rationale, vendor selection, and the discipline rule (>5% judge regression requires explicit justification) live in `docs/evals.md` once #48 ships.
 
+## Late-M2 addition: sandbox lifecycle state machine
+
+First Slack dogfooding surfaced two architectural bugs simultaneously: (1) every run provisions a Daytona sandbox even for "hello" greetings, paying full cost for nothing; (2) sessions destroy the working copy at `completed`, breaking multi-turn threads on the second message. Both are symptoms of "workspace lifecycle = turn lifecycle" being the wrong model. Fixed via **#50 (state machine + lazy provisioning + sandbox interface extensions)** and **#51 (janitor + resume flow + replace destroy-on-completed)** following Devin's production model: lazy create on first tool call, idle thresholds drive pause → archive → destroy, vendor-agnostic via `Sandbox.{pause,resume,archive,restore}WorkingCopy`. Multi-turn threads stay durable; pure-LLM turns never touch the sandbox; Daytona swap to E2B (or other Firecracker vendor) is one config change.
+
 ## Totals
 
-- **Tickets:** 27 (issues 21–49, with 25+26 collapsed and 28 deleted)
+- **Tickets:** 29 (issues 21–51, with 25+26 collapsed and 28 deleted; #50 + #51 added late-M2)
 - **AFK (immediately grabbable):** 14 — #21, #22 (depends on #21+#47), #25-26, #27 (depends only on #21), #29 (depends on #21+#27), #37, #38, #39, #40, #47, #48 (depends on #21+#47), #41–#46 (docs)
   - Strict no-blockers: #21, #25-26, #38, #39, #40
 - **BLOCKED (blocked by another M2 ticket):** 13

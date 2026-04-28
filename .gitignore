@@ -18,3 +18,10 @@ coverage/
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
 infra/docker-compose.override.yml
+
+# Dev-time scratch — repro scripts for vendor-API debugging, ad-hoc
+# notes. Live alongside the code while we're poking at something but
+# don't belong in version control.
+**/repro.ts
+**/repro-*.ts
+claude-response.md

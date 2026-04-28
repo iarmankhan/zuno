@@ -15,6 +15,10 @@ export default tseslint.config(
       // Eval task fixtures are arbitrary repo state — JS, Python, Go,
       // whatever the task needs — and aren't part of any TS project.
       'evals/tasks/*/repo/**',
+      // Dev-time vendor-API repro scripts. Gitignored already; ESLint
+      // doesn't honor .gitignore so we re-list the patterns here.
+      '**/repro.ts',
+      '**/repro-*.ts',
     ],
   },
   ...tseslint.configs.strictTypeChecked,

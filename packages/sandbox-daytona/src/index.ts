@@ -96,8 +96,10 @@ export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
     try {
       // Daytona sandboxes ship with /home/<user> as cwd; we want /workspace
       // to match the local-docker driver and the conformance suite. mkdir -p
-      // is idempotent so this is safe to call on every working copy.
-      await sandbox.process.executeCommand(`mkdir -p ${WORK_DIR}`, '/');
+      // is idempotent so this is safe to call on every working copy. We
+      // omit the cwd arg — Daytona's SDK example uses relative paths there,
+      // and passing '/' has caused intermittent AggregateError failures.
+      await sandbox.process.executeCommand(`mkdir -p ${WORK_DIR}`);
       return ok(undefined);
     } catch (e) {
       return err(failed(`mkdir /workspace failed: ${stringifyError(e)}`));
@@ -223,6 +225,17 @@ export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
           },
           { timeout: 120 },
         );
+        // Critical: daytona.create returns once the API row is created, but
+        // the underlying sandbox VM may still be booting. Calling
+        // executeCommand against a not-yet-started sandbox fails with an
+        // axios AggregateError ("Can't assign requested address" / similar).
+        // Block until the sandbox is actually ready to accept commands.
+        try {
+          await sandbox.waitUntilStarted(60);
+        } catch (waitErr) {
+          await daytona.delete(sandbox).catch(() => undefined);
+          return err(unavailable(`sandbox failed to reach started state: ${stringifyError(waitErr)}`));
+        }
         const idValue = brandWorkingCopyId(newId());
         copies.set(idValue, {
           sandbox,
@@ -447,7 +460,15 @@ function shellQuote(s: string): string {
 }
 
 function stringifyError(e: unknown): string {
-  if (e instanceof Error) return e.message;
+  if (e instanceof AggregateError) {
+    const inner = e.errors.map((x) => stringifyError(x)).join(' | ');
+    return `${e.message}: [${inner}]`;
+  }
+  if (e instanceof Error) {
+    const cause: unknown = 'cause' in e ? e.cause : undefined;
+    const causeStr = cause !== undefined ? ` (cause: ${stringifyError(cause)})` : '';
+    return `${e.message}${causeStr}`;
+  }
   if (typeof e === 'string') return e;
   try {
     return JSON.stringify(e);

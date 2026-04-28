@@ -25,7 +25,7 @@ import {
 } from './loop-context.js';
 import { dispatchAndPersistToolCalls } from './loop-dispatch.js';
 import { buildAssistantParts, type PendingToolCall } from './message-parts.js';
-import { classifyStreamError, markFailed } from './stream-error.js';
+import { classifyStreamError, cleanupTerminalWorkingCopy, markFailed } from './stream-error.js';
 
 export interface RunTurnInput {
   readonly sessionId: SessionId;
@@ -337,6 +337,7 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
           null,
           'budget_exhausted',
         );
+        await cleanupTerminalWorkingCopy(deps, input.sessionId);
         return ok({ outcome: { kind: 'failed', reason: 'budget_exhausted' }, budget: budget.snapshot() });
       }
 
@@ -356,6 +357,11 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
           null,
           accumulatedText.length > 0 ? accumulatedText.slice(0, 200) : 'completed',
         );
+        // NOT cleanupTerminalWorkingCopy here — completion does NOT
+        // destroy the working copy (#51 architecture). The lifecycle
+        // janitor pauses/archives/destroys it on its own schedule, so
+        // multi-turn threads can keep using the same WC. Failure paths
+        // (markFailed + budget-exhausted) DO still destroy immediately.
         return ok({ outcome: { kind: 'done' }, budget: budget.snapshot() });
       }
 

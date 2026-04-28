@@ -287,18 +287,24 @@ function makeStorage(executor: Executor, encryptionKey: Buffer | null): Storage 
 
     async reapStaleSessions(thresholdMs: number): Promise<Result<readonly SessionId[], StorageError>> {
       try {
-        // Find running sessions whose heartbeat is older than threshold and
-        // mark them as worker_lost atomically. Returns the affected ids.
+        // Find running sessions that need claiming: either NULL heartbeat
+        // (fresh session, never picked up) OR heartbeat older than threshold
+        // (worker died mid-run). Both transition to worker_lost atomically;
+        // the worker's tick loop runTurn()s them, which flips state back to
+        // running with a fresh heartbeat.
         const result = await exec(
           executor,
           `UPDATE agent_sessions
              SET state = jsonb_build_object(
                    'kind', 'worker_lost',
-                   'lastHeartbeatAt', to_char(heartbeat_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+                   'lastHeartbeatAt',
+                     CASE WHEN heartbeat_at IS NULL THEN NULL
+                          ELSE to_char(heartbeat_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+                     END
                  )
            WHERE (state->>'kind') = 'running'
-             AND heartbeat_at IS NOT NULL
-             AND heartbeat_at < (now() - ($1 || ' milliseconds')::interval)
+             AND (heartbeat_at IS NULL
+                  OR heartbeat_at < (now() - ($1 || ' milliseconds')::interval))
            RETURNING id`,
           [String(thresholdMs)],
         );

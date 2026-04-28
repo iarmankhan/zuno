@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { betterAuth } from 'better-auth';
-import { apiKey, organization } from 'better-auth/plugins';
+import { apiKey, bearer, organization } from 'better-auth/plugins';
 
 export interface BetterAuthInstanceConfig {
   readonly secret: string;
@@ -46,7 +46,7 @@ export function createBetterAuthInstance(config: BetterAuthInstanceConfig) {
       enabled: true,
       autoSignIn: true,
     },
-    plugins: [organization(), apiKey()],
+    plugins: [bearer(), organization(), apiKey({ enableMetadata: true })],
   });
   let closed = false;
   return Object.assign(auth, {
