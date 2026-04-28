@@ -183,6 +183,7 @@ export function renderEvent(event: AgentEvent): ThreadPost | null {
     case 'agent.run.warning':
     case 'agent.run.cost_update':
     case 'agent.run.split':
+    case 'agent.run.lifecycle':
       return null;
   }
 }

@@ -1,10 +1,24 @@
 import type { AgentLoop } from '@zuno/agent-loop';
-import type { Storage } from '@zuno/storage/interface';
+import type { Sandbox, SandboxError } from '@zuno/sandbox/interface';
+import type { Session, Storage } from '@zuno/storage/interface';
 
 export interface WorkerConfig {
   readonly pollIntervalMs?: number;
   readonly heartbeatStaleMs?: number;
   readonly reaperIntervalMs?: number;
+  /** Lifecycle-janitor tick (default 30s). */
+  readonly lifecycleIntervalMs?: number;
+  /** Idle → paused threshold (default 5 min). */
+  readonly workspaceIdleTimeoutMs?: number;
+  /** Paused → archived threshold (default 24h). */
+  readonly workspaceArchiveTimeoutMs?: number;
+  /** Archived → destroyed threshold (default 7 days). */
+  readonly workspaceDestroyTimeoutMs?: number;
+}
+
+export interface JanitorDeps {
+  readonly storage: Storage;
+  readonly sandbox: Sandbox;
 }
 
 export interface RunningWorker {
@@ -24,10 +38,15 @@ export function startWorker(
   storage: Storage,
   agentLoop: AgentLoop,
   config: WorkerConfig = {},
+  sandbox?: Sandbox,
 ): RunningWorker {
   const pollIntervalMs = config.pollIntervalMs ?? 1_000;
   const heartbeatStaleMs = config.heartbeatStaleMs ?? 30_000;
   const reaperIntervalMs = config.reaperIntervalMs ?? 30_000;
+  const lifecycleIntervalMs = config.lifecycleIntervalMs ?? 30_000;
+  const idleTimeoutMs = config.workspaceIdleTimeoutMs ?? 5 * 60 * 1000;
+  const archiveTimeoutMs = config.workspaceArchiveTimeoutMs ?? 24 * 60 * 60 * 1000;
+  const destroyTimeoutMs = config.workspaceDestroyTimeoutMs ?? 7 * 24 * 60 * 60 * 1000;
 
   let running = true;
   let stopResolved = false;
@@ -82,8 +101,54 @@ export function startWorker(
     }
   }
 
+  // Lifecycle janitor (#51). Drives sandbox state transitions on idle
+  // thresholds: active → idle (set by the loop on turn completion) →
+  // paused → archived → destroyed. Skipped entirely when no sandbox is
+  // wired (e.g. legacy startWorker callers pre-#51 that didn't pass
+  // one).
+  async function lifecycleLoop(): Promise<void> {
+    if (sandbox === undefined) return;
+    while (running) {
+      try {
+        await tickLifecycle({ storage, sandbox });
+      } catch (e) {
+        console.warn(
+          '[zuno/worker] lifecycle janitor failed:',
+          e instanceof Error ? e.message : String(e),
+        );
+      }
+      await sleep(lifecycleIntervalMs);
+    }
+  }
+
+  async function tickLifecycle(deps: JanitorDeps): Promise<void> {
+    const now = Date.now();
+    const idleCutoff = new Date(now - idleTimeoutMs);
+    const archiveCutoff = new Date(now - archiveTimeoutMs);
+    const destroyCutoff = new Date(now - destroyTimeoutMs);
+
+    // 1. idle → paused
+    const idle = await deps.storage.listSessionsByWorkspaceState('idle', idleCutoff);
+    if (idle.isOk()) {
+      for (const s of idle.value) await transitionToPaused(deps, s);
+    }
+
+    // 2. paused → archived (or destroyed if archive unsupported)
+    const paused = await deps.storage.listSessionsByWorkspaceState('paused', archiveCutoff);
+    if (paused.isOk()) {
+      for (const s of paused.value) await transitionToArchived(deps, s);
+    }
+
+    // 3. archived → destroyed
+    const archived = await deps.storage.listSessionsByWorkspaceState('archived', destroyCutoff);
+    if (archived.isOk()) {
+      for (const s of archived.value) await transitionToDestroyed(deps, s);
+    }
+  }
+
   void workerLoop();
   void reaperLoop();
+  void lifecycleLoop();
 
   return {
     async stop(): Promise<void> {
@@ -94,4 +159,88 @@ export function startWorker(
       });
     },
   };
+}
+
+async function transitionToPaused(deps: JanitorDeps, session: Session): Promise<void> {
+  if (session.workingCopyId === null) {
+    await deps.storage.setWorkspaceState(session.id, 'destroyed', null, null);
+    return;
+  }
+  const start = Date.now();
+  const r = await deps.sandbox.pauseWorkingCopy(session.workingCopyId);
+  await emitLifecycle(deps.storage, session.id, 'pauseWorkingCopy', start, r.isOk());
+  if (!r.isOk()) {
+    console.warn(
+      `[zuno/worker] pauseWorkingCopy failed for session=${String(session.id)}: ${sandboxReason(r.error)}`,
+    );
+    return;
+  }
+  await deps.storage.setWorkspaceState(session.id, 'paused');
+}
+
+async function transitionToArchived(deps: JanitorDeps, session: Session): Promise<void> {
+  if (session.workingCopyId === null) {
+    await deps.storage.setWorkspaceState(session.id, 'destroyed', null, null);
+    return;
+  }
+  const start = Date.now();
+  const r = await deps.sandbox.archiveWorkingCopy(session.workingCopyId);
+  await emitLifecycle(deps.storage, session.id, 'archiveWorkingCopy', start, r.isOk());
+  if (!r.isOk()) {
+    if (r.error.kind === 'unsupported_operation') {
+      // Sandbox impl doesn't support archive — collapse paused →
+      // archived → destroyed into paused → destroyed directly.
+      await transitionToDestroyed(deps, session);
+      return;
+    }
+    console.warn(
+      `[zuno/worker] archiveWorkingCopy failed for session=${String(session.id)}: ${sandboxReason(r.error)}`,
+    );
+    return;
+  }
+  await deps.storage.setWorkspaceState(session.id, 'archived', String(r.value));
+}
+
+async function transitionToDestroyed(deps: JanitorDeps, session: Session): Promise<void> {
+  if (session.workingCopyId !== null) {
+    const start = Date.now();
+    const r = await deps.sandbox.destroyWorkingCopy(session.workingCopyId);
+    await emitLifecycle(deps.storage, session.id, 'destroyWorkingCopy', start, r.isOk());
+    if (!r.isOk()) {
+      console.warn(
+        `[zuno/worker] destroyWorkingCopy failed for session=${String(session.id)}: ${sandboxReason(r.error)}`,
+      );
+      // Fall through — even on destroy failure we want to flip the
+      // state so the janitor doesn't keep retrying. The sandbox vendor
+      // can leak; we'll surface that in observability.
+    }
+  }
+  await deps.storage.setWorkspaceState(session.id, 'destroyed', null, null);
+}
+
+async function emitLifecycle(
+  storage: Storage,
+  sessionId: Session['id'],
+  op:
+    | 'pauseWorkingCopy'
+    | 'archiveWorkingCopy'
+    | 'destroyWorkingCopy',
+  startedAt: number,
+  success: boolean,
+): Promise<void> {
+  try {
+    await storage.appendEvent({
+      sessionId,
+      event: {
+        kind: 'agent.run.lifecycle',
+        payload: { op, durationMs: Date.now() - startedAt, success },
+      },
+    });
+  } catch {
+    // Telemetry must not break the janitor. Swallow.
+  }
+}
+
+function sandboxReason(e: SandboxError): string {
+  return `${e.kind}${'reason' in e ? ': ' + e.reason : ''}`;
 }

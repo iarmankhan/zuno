@@ -120,6 +120,21 @@ export const AgentEventSchema = z.discriminatedUnion('kind', [
     kind: z.literal('agent.run.failed'),
     payload: z.object({ reason: FailureReasonSchema, retryEligible: z.boolean() }),
   }),
+  z.object({
+    kind: z.literal('agent.run.lifecycle'),
+    payload: z.object({
+      op: z.enum([
+        'createWorkingCopy',
+        'pauseWorkingCopy',
+        'resumeWorkingCopy',
+        'archiveWorkingCopy',
+        'restoreFromArchive',
+        'destroyWorkingCopy',
+      ]),
+      durationMs: z.number().int().nonnegative(),
+      success: z.boolean(),
+    }),
+  }),
 ]);
 
 const EventRowSchema = z.object({
@@ -255,6 +270,15 @@ function toAgentEvent(e: ZodAgentEvent): AgentEvent {
       return {
         kind: 'agent.run.failed',
         payload: { reason: e.payload.reason, retryEligible: e.payload.retryEligible },
+      };
+    case 'agent.run.lifecycle':
+      return {
+        kind: 'agent.run.lifecycle',
+        payload: {
+          op: e.payload.op,
+          durationMs: e.payload.durationMs,
+          success: e.payload.success,
+        },
       };
   }
 }

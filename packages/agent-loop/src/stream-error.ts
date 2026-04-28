@@ -1,5 +1,6 @@
 import type { FailureReason, SessionId } from '@zuno/shared';
 import type { AgentLoopDeps } from './deps.js';
+import { timedLifecycle } from './lifecycle-telemetry.js';
 import { notifyParentOfChildTerminal } from './loop-resume.js';
 
 /**
@@ -48,22 +49,27 @@ export async function markFailed(
     },
   });
   await notifyParentOfChildTerminal(deps.storage, sessionId, 'failed', null, detail.slice(0, 200));
-  await cleanupTerminalWorkingCopy(deps, sessionId);
+  await forceDestroyOnFailure(deps, sessionId);
 }
 
 /**
- * Destroy the sandbox working copy attached to a terminal session. Safe to
- * call on any session: returns early when the session is a child (parent
- * still owns the working copy) or when no working copy is attached. Errors
- * are swallowed + logged — a terminal session must not fail to terminate
- * because the sandbox vendor is having a moment.
+ * Destroy the sandbox working copy attached to a session that's hit a
+ * terminal failure or budget exhaustion (#51). Renamed from
+ * `cleanupTerminalWorkingCopy` — completion no longer destroys; the
+ * lifecycle janitor handles idle/paused/archived/destroyed transitions
+ * on its own schedule. Only failure paths call this directly.
+ *
+ * Safe to call on any session: returns early when the session is a child
+ * (parent still owns the working copy) or when no working copy is
+ * attached. Errors are swallowed + logged — a terminal session must not
+ * fail to terminate because the sandbox vendor is having a moment.
  *
  * Splits: a split-derived session has `parent_session_id` set and inherits
  * the parent's working copy; the parent_session_id check covers that case
  * too. The original parent's terminal call destroys the WC after the split
  * chain naturally ends.
  */
-export async function cleanupTerminalWorkingCopy(
+export async function forceDestroyOnFailure(
   deps: AgentLoopDeps,
   sessionId: SessionId,
 ): Promise<void> {
@@ -72,10 +78,17 @@ export async function cleanupTerminalWorkingCopy(
   const s = r.value;
   if (s.parentSessionId !== null) return;
   if (s.workingCopyId === null) return;
-  const destroy = await deps.sandbox.destroyWorkingCopy(s.workingCopyId);
+  const wcId = s.workingCopyId;
+  const destroy = await timedLifecycle(deps.storage, sessionId, 'destroyWorkingCopy', () =>
+    deps.sandbox.destroyWorkingCopy(wcId),
+  );
   if (!destroy.isOk()) {
     console.warn(
       `[zuno/agent-loop] destroyWorkingCopy failed for session=${String(sessionId)}: ${JSON.stringify(destroy.error)}`,
     );
+    return;
   }
+  // Flip workspace_state to 'destroyed' + clear working_copy_id so the
+  // next follow-up triggers a fresh provision (#51 resilience guarantee).
+  await deps.storage.setWorkspaceState(sessionId, 'destroyed', null, null);
 }

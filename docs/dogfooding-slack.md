@@ -107,6 +107,54 @@ takes longer than that without emitting any other event).
 
 ---
 
+## Sandbox lifecycle (#50/#51)
+
+The agent's working copy lives across turns now. Important to internalize
+because the Daytona dashboard's view of "what's running" and the agent's
+view of "is my filesystem still here" diverge over time:
+
+- **First @-mention with no tool call** ("hello", "explain this concept")
+  → ZERO Daytona spend. Session lands in `workspace_state='none'`.
+- **First @-mention with a sandbox-touching tool** (bash/read/write/
+  edit/glob/fetch) → ONE working copy provisioned lazily on that tool
+  call. State: `active`. Visible as a running sandbox in Daytona.
+- **Run completes** → state flips to `idle`. Sandbox keeps running.
+- **5 minutes idle** (`WORKSPACE_IDLE_TIMEOUT_MS`) → janitor pauses the
+  sandbox. State: `paused`. Daytona shows "stopped". Filesystem
+  preserved.
+- **24 hours idle** (`WORKSPACE_ARCHIVE_TIMEOUT_MS`) → janitor archives
+  to cost-effective object storage. State: `archived`. The
+  `archive_ref` column carries the vendor-side handle.
+- **7 days idle** (`WORKSPACE_DESTROY_TIMEOUT_MS`) → janitor destroys
+  the working copy. State: `destroyed`. Conversation context still in
+  `messages` table.
+
+Reply in a thread at any point and the agent picks up where it left off:
+
+- `paused` → resumed via `daytona.start` (typically <2s)
+- `archived` → restored via the archive ref (slower; hundreds of MB to
+  GB of filesystem state to rehydrate)
+- `destroyed` → fresh sandbox, agent re-reads conversation history,
+  user perceives a slight cold-start delay but no lost context
+
+Override the thresholds via env (workspace-root `.env`):
+
+```sh
+WORKSPACE_IDLE_TIMEOUT_MS=600000      # 10 min instead of 5
+WORKSPACE_ARCHIVE_TIMEOUT_MS=43200000 # 12 hr instead of 24
+WORKSPACE_DESTROY_TIMEOUT_MS=259200000 # 3 days instead of 7
+```
+
+Lower values save money; higher values reduce cold-start tax.
+`local-docker` deployments don't have an archive primitive — the
+janitor collapses paused → archived → destroyed into paused → destroyed
+when it sees `unsupported_operation`.
+
+`agent.run.lifecycle` events with `{ op, durationMs, success }` payload
+fire on every transition. Bridge ignores them (UI noise), but the
+Langfuse trace + dashboard surface them so we have measured numbers
+for cold-start / pause / resume / archive / restore.
+
 ## Common failure modes
 
 ### "Bot doesn't reply at all"

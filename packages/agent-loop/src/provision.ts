@@ -10,8 +10,9 @@
 
 import { err, ok, type Result } from 'neverthrow';
 import type { OrgId, SessionId, WorkingCopyId } from '@zuno/shared';
-import type { Sandbox, SandboxError } from '@zuno/sandbox/interface';
+import { archiveRef as brandArchiveRef, type Sandbox, type SandboxError } from '@zuno/sandbox/interface';
 import type { Session, Storage } from '@zuno/storage/interface';
+import { timedLifecycle } from './lifecycle-telemetry.js';
 
 export interface SandboxEnvPolicy {
   /** Strict allowlist of host env-var names that may pass through. */
@@ -44,10 +45,6 @@ export interface EnsuredWorkspace {
  *   paused    → resumeWorkingCopy → 'active'
  *   archived  → restoreFromArchive → 'active' (or fresh if archive lost)
  *   destroyed → fresh provision (conversation context still in messages)
- *
- * #51 lands the paused/archived/destroyed branches; this commit ships
- * the none/active/idle path so the lazy-provisioning hello-world flow
- * works. Resume flow follows in the next commit.
  */
 export async function ensureWorkspaceReady(
   deps: ProvisionDeps,
@@ -68,14 +65,58 @@ export async function ensureWorkspaceReady(
       }
       return ok({ workingCopyId: session.workingCopyId });
     }
+    case 'paused': {
+      if (session.workingCopyId === null) {
+        return err({
+          kind: 'storage_failed',
+          reason: 'session.workspaceState=paused but workingCopyId is null',
+        });
+      }
+      const wcId = session.workingCopyId;
+      const resumed = await timedLifecycle(deps.storage, session.id, 'resumeWorkingCopy', () =>
+        deps.sandbox.resumeWorkingCopy(wcId),
+      );
+      if (!resumed.isOk()) {
+        return err({
+          kind: 'sandbox_failed',
+          reason: sandboxReason('resumeWorkingCopy', resumed.error),
+        });
+      }
+      const flip = await deps.storage.setWorkspaceState(session.id, 'active');
+      if (!flip.isOk()) return err({ kind: 'storage_failed', reason: JSON.stringify(flip.error) });
+      return ok({ workingCopyId: wcId });
+    }
+    case 'archived': {
+      if (session.archiveRef === null) {
+        // Inconsistent state (no ref to restore from): fall back to
+        // fresh sandbox; conversation context still in messages table.
+        return provisionFresh(deps, session);
+      }
+      const ref = brandArchiveRef(session.archiveRef);
+      const restored = await timedLifecycle(
+        deps.storage,
+        session.id,
+        'restoreFromArchive',
+        () => deps.sandbox.restoreFromArchive(ref),
+      );
+      if (!restored.isOk()) {
+        // Archive corrupted or vendor lost it — fall back to fresh
+        // provisioning. Conversation context still in messages so the
+        // agent picks up cleanly with full history, just an empty
+        // filesystem. This is the resilience guarantee #51 calls out.
+        return provisionFresh(deps, session);
+      }
+      const flip = await deps.storage.setWorkspaceState(
+        session.id,
+        'active',
+        null /* clear archive_ref */,
+        restored.value,
+      );
+      if (!flip.isOk()) return err({ kind: 'storage_failed', reason: JSON.stringify(flip.error) });
+      return ok({ workingCopyId: restored.value });
+    }
     case 'none':
     case 'destroyed':
-      return provisionFresh(deps, session);
-    case 'paused':
-    case 'archived':
-      // Resume flow lands in the #51 commit. Until then, fall back to
-      // fresh provision — we lose the filesystem state but the
-      // conversation context stays intact in the messages table.
       return provisionFresh(deps, session);
   }
 }
@@ -103,13 +144,15 @@ async function provisionFresh(
   const env = await buildSandboxEnv(deps, session.orgId);
   if (!env.ok) return err({ kind: 'storage_failed', reason: env.detail });
 
-  const wcSandbox = await deps.sandbox.createWorkingCopy({
-    workspaceId: upsert.value.id,
-    sessionId: session.id,
-    fromSnapshot: provisioned.value.baseSnapshot,
-    branchName: deriveBranchName(session.id),
-    env: env.env,
-  });
+  const wcSandbox = await timedLifecycle(deps.storage, session.id, 'createWorkingCopy', () =>
+    deps.sandbox.createWorkingCopy({
+      workspaceId: upsert.value.id,
+      sessionId: session.id,
+      fromSnapshot: provisioned.value.baseSnapshot,
+      branchName: deriveBranchName(session.id),
+      env: env.env,
+    }),
+  );
   if (!wcSandbox.isOk()) {
     return err({ kind: 'sandbox_failed', reason: sandboxReason('createWorkingCopy', wcSandbox.error) });
   }

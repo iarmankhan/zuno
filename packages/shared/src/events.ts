@@ -85,6 +85,28 @@ export type AgentEvent =
   | {
       readonly kind: 'agent.run.failed';
       readonly payload: { readonly reason: FailureReason; readonly retryEligible: boolean };
+    }
+  /**
+   * Sandbox lifecycle telemetry (#51). Emitted by the agent loop +
+   * lifecycle janitor with timing data for createWorkingCopy /
+   * pauseWorkingCopy / resumeWorkingCopy / archiveWorkingCopy /
+   * restoreFromArchive / destroyWorkingCopy. Chat surfaces ignore
+   * these (UI noise); they're for observability + populating
+   * `docs/sandbox-daytona-fitness.md` with measured numbers.
+   */
+  | {
+      readonly kind: 'agent.run.lifecycle';
+      readonly payload: {
+        readonly op:
+          | 'createWorkingCopy'
+          | 'pauseWorkingCopy'
+          | 'resumeWorkingCopy'
+          | 'archiveWorkingCopy'
+          | 'restoreFromArchive'
+          | 'destroyWorkingCopy';
+        readonly durationMs: number;
+        readonly success: boolean;
+      };
     };
 
 export type AgentEventKind = AgentEvent['kind'];

@@ -12,7 +12,16 @@ const app = buildRoutes({
   sandboxEnvPolicy: composed.sandboxEnvPolicy,
   authCfg: composed.authConfig,
 });
-const worker = startWorker(composed.storage, composed.agentLoop);
+const worker = startWorker(
+  composed.storage,
+  composed.agentLoop,
+  {
+    workspaceIdleTimeoutMs: env.WORKSPACE_IDLE_TIMEOUT_MS,
+    workspaceArchiveTimeoutMs: env.WORKSPACE_ARCHIVE_TIMEOUT_MS,
+    workspaceDestroyTimeoutMs: env.WORKSPACE_DESTROY_TIMEOUT_MS,
+  },
+  composed.sandbox,
+);
 
 const port = env.PORT;
 const server = serve({ fetch: app.fetch, port });
