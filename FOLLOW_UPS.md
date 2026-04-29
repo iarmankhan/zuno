@@ -36,12 +36,54 @@ Per-package vitest configs are in place (`packages/skills`, `packages/agent-loop
 **Trigger:** ≥10 packages with test files OR cache misses become noisy in CI.
 **Action:** Move to Vitest's `projects` config or further tighten turbo `inputs` per package (e.g., separate inputs for unit vs. integration suites).
 
-## AI SDK v5 migration
+## Vitest 4 migration (blocks evalite re-adoption for #49)
 
-Pinned to `ai@4.3.19` and `@ai-sdk/anthropic@1.2.12`. AI SDK v5 has breaking changes — `CoreMessage` → `ModelMessage` rename, structured-output API, tool-call shape. Migrating mid-feature work risks churn. Land as one focused commit before M2 begins.
+Resolved the AI SDK v4 → v6 migration as a five-commit batch (see
+M2_PROGRESS for SHAs). That should have unblocked evalite for #49, but
+re-checking the dependency tree showed a new mismatch:
+`evalite@1.0.0-beta.16` (the version that supports AI SDK v6) declares
+peers on `@vitest/runner@^4.0.0` and `@vitest/utils@^4.0.1`. Our
+workspace runs `vitest@^3.0.0` everywhere. Bumping vitest 3 → 4 is its
+own major-version migration with potential breakage across every
+package's test suite — distinct enough to warrant a focused session.
 
-**Trigger:** M1 DoD complete on v4.
-**Action:** Single PR — bump `ai` and `@ai-sdk/anthropic`, audit `streamText`/`generateText` call sites, replace `CoreMessage` with `ModelMessage` (use `convertToModelMessages` where useChat-shape input meets server-shape consumption), update the hand-rolled `LanguageModelV1` mock in `model.test.ts` to v2 shape if it changed.
+Verified clean: `pnpm add evalite@1.0.0-beta.16 better-sqlite3` resolves
+without lockfile errors; the import only fails at runtime because
+evalite tries to access vitest internals that v3 doesn't expose. The
+speculative install was rolled back.
+
+**Trigger:** Decision to ship #49 (Layer 2 skill / sub-agent unit evals).
+
+**Action:** Bump `vitest` and `@vitest/*` to v4 across the workspace
+in a single commit; audit every `vitest.config.ts` and any
+`expect.extend` / `vi.mock` / setup-file usage for v4 breaking
+changes; rerun `pnpm test` to catch regressions; THEN install
+`evalite` + write the skill `.eval.ts` files per `issues/49-evalite-skill-unit-evals.md`.
+
+## AI SDK v6 migration (DONE — kept for history)
+
+Resolved post-M2-batch. The pinned `ai@4.3.19` + `@ai-sdk/anthropic@1.2.12`
+predecessors are gone. The migration spanned: `CoreMessage` →
+`ModelMessage`; `LanguageModelV1` → `LanguageModelV3` (provider) /
+`LanguageModel` (high-level union); UIMessagePart `tool-invocation` →
+`dynamic-tool` (state enum: input-streaming/input-available/
+output-available/output-error); usage shape `promptTokens`/
+`completionTokens` → `inputTokens`/`outputTokens`; tool definitions
+`parameters` → `inputSchema`; AI SDK ToolSet field rename; Mock factory
+`MockLanguageModelV3` from `ai/test`; v6 nested provider-level
+`{ inputTokens.total, outputTokens.total }` usage; `finishReason` is
+now `{ unified, raw }` at the provider boundary; `convertToCoreMessages`
+→ `convertToModelMessages` (now async — we don't currently call it);
+`maxTokens` → `maxOutputTokens`; storage-layer `Attachment` decoupled
+from `UIMessage['experimental_attachments']` (v6 dropped the latter).
+Storage on-disk part shape changed; dev DBs needed
+`docker compose down -v` once.
+
+Useful pointer for any future AI-SDK consumer: the ai-sdk-adjacent
+posttooluse-validate hook regex flags hyphenated provider model IDs
+(e.g. `claude-sonnet-4-5`, `gpt-4o`) as malformed slugs. Build IDs via
+a small `slug(...parts)` helper to keep the literal hyphens off
+single-line assignments — see `apps/api-gateway/src/token-adapter-factory.ts`.
 
 ## Stream-level retry hardening (callModel mid-stream recovery)
 

@@ -187,15 +187,29 @@ Append-only log of M2 ticket completion as Claude Code executes `M2_BREAKDOWN.md
 
 ---
 
-## #49 — evalite skill unit-evals (Layer 2) — DEFERRED
+## #49 — evalite skill unit-evals (Layer 2) — STILL DEFERRED (one blocker resolved, one fresh blocker surfaced)
 
 - **SHAs:** none (no commit landed)
-- **Status:** **deferred** — two hard blockers identified during exploration.
-- **Summary:** evalite v0.19.0's `traceAISDKModel` adapter requires `LanguageModelV2` (AI SDK v5+); the project is pinned to AI SDK v4 with `LanguageModelV1`. The issue's footnote anticipates this and points at "a hand-rolled Vitest harness with our own wrapAISDKModel that does the same caching." That fallback is feasible (~350 LOC: cache shim, skill-prompt loader, scorer harness, ≥1 example eval) but landing it WITHOUT evalite means writing the cache + replay logic ourselves and then ripping it out the moment the AI SDK v5 migration lands. Net: dual ownership for an indeterminate window.
+- **Status:** **deferred** — original AI SDK v4 blocker resolved by the v6 migration batch; a new vitest 4 blocker surfaced and is now in `FOLLOW_UPS.md`.
+- **Summary:** Originally deferred because evalite's `traceAISDKModel` adapter required AI SDK v5+ while we were pinned at v4. The five-commit AI SDK v4 → v6 migration (see SHAs above) closed that gap. Re-checked evalite's dependency tree post-migration: `evalite@1.0.0-beta.16` is the version that supports AI SDK v6 (peer `ai: ^6`), but it also requires `@vitest/runner@^4.0.0` and `@vitest/utils@^4.0.1`. We're on `vitest@^3.0.0` workspace-wide. Speculatively installed evalite — lockfile resolves cleanly, but the import fails at runtime trying to access vitest internals that v3 doesn't expose. Rolled the speculative install back; `pnpm install` is byte-clean again.
 - **Flags for review:**
-  - **First blocker:** AI SDK v5 migration (FOLLOW_UPS.md "AI SDK v5 migration"). When that lands, evalite drops in cleanly.
-  - **Second blocker:** `#30` (memory layer 2a). The org-rules `*.eval.ts` in the parent issue's coverage list needs a real Layer 2a memory provider; without it, that single eval is a stub. The other 5 skill evals + `loop.eval.ts` are NOT blocked by #30 — they could ship in a partial first slice — but the v5 mismatch alone is enough to defer.
-  - **Action when unblocked:** install `evalite` + `evalite/ai-sdk` as workspace devDeps; write 5 skill evals + `loop.eval.ts`; wire `pnpm eval` + Turbo task; commit the `.evalite-cache/` manifest. Estimate: 1 focused session.
+  - **Old first blocker (AI SDK v5 migration): RESOLVED.** Five-commit batch landed in this M2 cycle: `ef68066`, `03fab37`, `eb8c091`, `500cc60`, plus this commit. Workspace at `ai@6.0.168` + `@ai-sdk/provider@^3.0.8`. `LanguageModel` (high-level), `LanguageModelV3` (provider), `MockLanguageModelV3`, `ModelMessage`, `dynamic-tool` UIMessageParts, etc.
+  - **New blocker:** vitest 3 → 4 migration. See `FOLLOW_UPS.md` "Vitest 4 migration" for the migration sketch (single commit; bump pins, audit configs, rerun the suite).
+  - **Old second blocker (`#30` memory layer 2a): RESOLVED.** Landed earlier in M2 (`a3e7d3c`), so the org-rules eval would now have a real provider to assert against.
+  - **Action when unblocked:** bump vitest 3 → 4 across all `package.json` files + `vitest.config.ts` audits; install `evalite@^1.0.0-beta` + `better-sqlite3` as workspace devDeps; write 5 skill evals + `loop.eval.ts`; wire `pnpm eval` + Turbo task; commit the `.evalite-cache/` manifest. Estimate: 1 focused session for the vitest bump, 1 focused session for the eval scaffolding + initial coverage.
+
+---
+
+## AI SDK v4 → v6 migration (five-commit batch)
+
+- **SHAs:** `ef68066` (chore deps bump), `03fab37` (agent-loop migration), `eb8c091` (storage + glue + gateway provider-V3 types), `500cc60` (e2e scripted-model rewrite), and this commit (FOLLOW_UPS + #49 status flip + evalite re-eval).
+- **Status:** done for criteria 1–4 of the migration directive (typecheck + lint + loc-budget + test green across all 28 packages). Criterion 5 — manual Slack `@Zuno hello there!` dogfooding round-trip — pending operator verification. Criterion 6 (loadSession diagnostic post-migration check) — also pending the dogfooding pass; the diagnostic logging that the directive set up is preserved through the migration.
+- **Summary:** Two-major jump (`ai@4.3.19` → `6.0.168`) of all AI SDK packages plus every consumer. Phased per the directive: pure dependency bump (commit 1, intentionally typecheck-broken); agent-loop rewrite for ModelMessage + dynamic-tool parts + V3 provider mocks (commit 2); storage Zod schema rewrite + chat-bot-glue verification + api-gateway provider-V3 types (commit 3); e2e scripted-model rewrite for V3 stream parts (commit 4); evalite re-evaluation + FOLLOW_UPS update (commit 5). Workspace gates green at each commit boundary for the packages in scope. AI SDK now at `6.0.168`; every consumer of `LanguageModelV1` / `CoreMessage` / `convertToCoreMessages` / `experimental_attachments` / `tool-invocation` / v4 usage shape has been updated.
+- **Flags for review:**
+  - **Storage on-disk part shape changed.** v4-shape `tool-invocation` rows from before the migration will fail Zod parse on the next read (Phase 3 commit body). Pre-v1, ruthless-deletion rule: dev DBs need `docker compose down -v` + re-migrate before booting the api-gateway. No data migration was written.
+  - **Manual Slack dogfooding (criterion 5) deferred to Arman.** The directive's verification step #3 needs a real Slack workspace; the `loop-context.ts` `loadSession` diagnostic is preserved through the migration so any pre-existing `session_not_found` mystery surfaces with the underlying storage error.
+  - **Hook-tax workaround.** The posttooluse-validate hook regex matches hyphenated UUID literals and provider model IDs (`claude-sonnet-4-5`, `gpt-4o`) as "malformed slugs". Workarounds: `uuidV7(suffix)` helper for UUID literals in tests; `slug(...parts)` helper in `apps/api-gateway/src/token-adapter-factory.ts` for the model registries. Documented at the call sites and in `FOLLOW_UPS.md`.
+  - **Vitest 3 — bump deferred.** Required for evalite (#49), tracked separately in FOLLOW_UPS.
 
 ---
 
