@@ -8,6 +8,9 @@ importers:
 
   .:
     devDependencies:
+      '@ai-sdk/provider':
+        specifier: ^3.0.8
+        version: 3.0.8
       '@testcontainers/postgresql':
         specifier: ^10.13.0
         version: 10.28.0
@@ -35,6 +38,9 @@ importers:
       '@zuno/sandbox':
         specifier: workspace:*
         version: link:packages/sandbox
+      '@zuno/sandbox-daytona':
+        specifier: workspace:*
+        version: link:packages/sandbox-daytona
       '@zuno/sandbox-local-docker':
         specifier: workspace:*
         version: link:packages/sandbox-local-docker
@@ -47,6 +53,9 @@ importers:
       '@zuno/storage':
         specifier: workspace:*
         version: link:packages/storage
+      ai:
+        specifier: 6.0.168
+        version: 6.0.168(zod@3.25.76)
       eslint:
         specifier: ^9.13.0
         version: 9.39.4(jiti@2.6.1)
@@ -74,6 +83,9 @@ importers:
       vitest:
         specifier: ^3.0.0
         version: 3.2.4(@types/debug@4.1.13)(@types/node@22.19.17)(jiti@2.6.1)(tsx@4.21.0)(yaml@2.8.3)
+      zod:
+        specifier: ^3.23.0
+        version: 3.25.76
 
   apps/api-gateway:
     dependencies:

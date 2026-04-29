@@ -1,0 +1,116 @@
+name: eval-gate
+# Per-PR end-to-end agent evaluations. The fast job runs on every PR
+# (deterministic-only, $1 / 5min cap) — that's the merge gate. The full
+# job adds the LLM-judge tier and runs only when the PR touches the
+# loop / system prompt / tools, or when the PR contains [run-full-evals]
+# in any commit message.
+#
+# See docs/evals.md for the runbook and CONTRIBUTING.md for the rules
+# around accept-regression PR labels.
+
+on:
+  pull_request:
+    paths:
+      - 'packages/agent-loop/src/**'
+      - 'packages/skills/**'
+      - 'packages/storage/src/**'
+      - 'apps/api-gateway/src/**'
+      - 'evals/**'
+      - 'tools/run-evals.ts'
+      - 'tools/evals/**'
+      - '.github/workflows/eval-gate.yml'
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  fast:
+    name: fast (deterministic, every PR)
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.12.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Pull base image
+        run: docker pull node:22-bookworm
+      - name: Run --fast eval gate
+        run: pnpm eval:run --fast --against origin/main
+        env:
+          MODEL_API_KEY: ${{ secrets.EVAL_ANTHROPIC_KEY }}
+          MODEL_PROVIDER: anthropic
+          SANDBOX_KIND: local-docker
+      - name: Upload eval artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-fast-${{ github.sha }}
+          path: |
+            evals/runs/
+            evals/results/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: PR comment with summary
+        if: always()
+        uses: peter-evans/create-or-update-comment@v4
+        with:
+          issue-number: ${{ github.event.pull_request.number }}
+          body-path: evals/runs/_comment.md
+          edit-mode: replace
+        continue-on-error: true
+
+  full:
+    name: full (judge tier; loop / prompt / tools changes only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: fast
+    if: |
+      contains(github.event.pull_request.title, '[run-full-evals]') ||
+      contains(toJSON(github.event.commits.*.message), '[run-full-evals]') ||
+      contains(toJSON(github.event.pull_request.changed_files), 'packages/agent-loop/src/loop.ts') ||
+      contains(toJSON(github.event.pull_request.changed_files), 'packages/agent-loop/src/loop-context.ts') ||
+      contains(toJSON(github.event.pull_request.changed_files), 'packages/agent-loop/src/built-in-tools.ts') ||
+      contains(toJSON(github.event.pull_request.changed_files), 'packages/agent-loop/src/loop-dispatch.ts')
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.12.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Pull base image
+        run: docker pull node:22-bookworm
+      - name: Run --full eval gate
+        run: pnpm eval:run --against origin/main
+        env:
+          MODEL_API_KEY: ${{ secrets.EVAL_ANTHROPIC_KEY }}
+          MODEL_PROVIDER: anthropic
+          EVAL_JUDGE_API_KEY: ${{ secrets.EVAL_ANTHROPIC_KEY }}
+          EVAL_JUDGE_PROVIDER: anthropic
+          SANDBOX_KIND: local-docker
+      - name: Upload eval artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-full-${{ github.sha }}
+          path: |
+            evals/runs/
+            evals/results/
+          if-no-files-found: ignore
+          retention-days: 14

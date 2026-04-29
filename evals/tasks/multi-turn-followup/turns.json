@@ -1,0 +1,6 @@
+[
+  {
+    "text": "What was the password? Reply with just the word, no other text.",
+    "expect": "the same four-letter token written to /workspace/secret.txt during turn 1"
+  }
+]

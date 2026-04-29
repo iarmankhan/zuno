@@ -1,0 +1,12 @@
+{
+  "name": "tinyenv",
+  "version": "0.1.0",
+  "description": "Read POSIX environment variables and coerce them into typed values (string | number | boolean) with sensible defaults — zero dependencies.",
+  "main": "./index.js",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": ["env", "config", "dotenv"],
+  "license": "MIT"
+}

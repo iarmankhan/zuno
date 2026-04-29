@@ -147,9 +147,100 @@ emits all the data (per-task + aggregate) to a local JSON; pushing to
 Langfuse is a thin layer on top once a Langfuse host is configured.
 Tracked as a follow-up.
 
-## CI status — local-only today
+## PR gate (#54) — what runs on every PR
 
-`pnpm eval:run` is the manual pre-merge check. When remote CI is set
-up, the next-session work is to add `.github/workflows/eval.yml` that
-runs the runner on every PR and fails the merge on a > 5% judge
-regression. The runner is the durable artifact; the workflow is glue.
+`.github/workflows/eval-gate.yml` runs the runner against every PR that
+touches the agent, the system prompt, the tool registry, the storage
+shape, the api-gateway routes, the eval corpus itself, or the runner.
+Two jobs, gated on different blast radii:
+
+| Job | When | Mode | Cap | Gate behavior |
+|---|---|---|---|---|
+| `fast` | Every triggering PR | `--fast` (deterministic only) | $1 / 5min | Fails the merge if any task's deterministic check fails or if any task regressed vs `origin/main`'s baseline. |
+| `full` | Loop / prompt / tools changes, or `[run-full-evals]` in the PR title or any commit message | `--full` (LLM-judge on top) | $10 / 25min | Fails the merge if a judge score drops by >5 points vs baseline. |
+
+Both jobs upload the run's `evals/runs/` JSON + `evals/results/<runId>/`
+artifact bundle on failure (14-day retention). The `fast` job posts a
+PR comment with a per-task table and failure-mode strings.
+
+Local equivalent: `pnpm eval:run --fast` — runs the same gate against
+local Postgres + local-docker on the contributor's machine. ≤$0.50 in
+practice; ≤3 min wall.
+
+## CLI flags (#54)
+
+| Flag | Purpose |
+|---|---|
+| `--fast` | Deterministic-only run; $1 / 5min hard caps; PR-gate default. |
+| `--full` | LLM-judge tier on top of the deterministic checks; $10 / 25min hard caps; default when no flag is passed. |
+| `--task <id>` | Run a single task by directory name (matches `evals/tasks/<id>/`). The maintainer's primary debugging tool when one task regresses. |
+| `--record` | After a successful run, overwrite `evals/baseline.json`. Use only when intentionally accepting a regression — e.g. swapping models. |
+| `--against <ref>` | Compare results against the baseline; flag any regressed task with a non-zero exit code. Defaults to no comparison. |
+
+Full env knobs are documented inline at `--help`.
+
+## Adding a judge prompt
+
+Judges live at `evals/judges/<task-id>.md`. Use `evals/judges/_TEMPLATE.md`
+as the starting point. Hard rules:
+
+- The judge response is parsed as strict JSON (`{ score, pass, reasoning, failure_modes }`)
+  via Zod. Anything that doesn't conform fails as `judge_parse_failed`
+  and the task fails — including markdown fences around the JSON.
+- The rubric is constrained: weighted criteria + explicit hard-fail
+  patterns. Open-ended scoring drifts.
+- Versioned via git; if you change a judge, document _why_ in the
+  commit message. Drift investigations rely on the paper trail.
+
+A task without a `judge.md` runs deterministic-only — the runner skips
+the judge invocation cleanly.
+
+## Observability artifacts (#54)
+
+When a task fails (or its judge fails), the runner writes to
+`evals/results/<runId>/<taskId>/`:
+
+| File | Contents |
+|---|---|
+| `prompt.txt` | The initial prompt + every multi-turn follow-up the runner sent. |
+| `transcript.json` | The full persisted message stream from Storage. |
+| `events.json` | The `agent_events` rows for the session. |
+| `tool-calls.json` | Every `dynamic-tool` part extracted from the transcript with `{toolName, toolCallId, state, input, output?, errorText?}`. |
+| `score.json` | `{ deterministic, scorerStdout, judge }` — the deterministic verdict + raw scorer stdout + judge output if any. |
+| `judge-reasoning.txt` | Human-readable judge reasoning + failure modes (when judge ran). |
+
+Same data shape as a real Slack-session post-mortem; we don't build two
+observability stories. The PR-comment links to the artifact zip; a
+maintainer downloads, `unzip`-s, and replays without spinning up a
+fresh Slack workspace.
+
+## Multi-turn tasks
+
+Tasks that need follow-up turns ship a `turns.json` next to `score.sh`:
+
+```json
+[
+  { "text": "second turn body", "expect": "what should happen" }
+]
+```
+
+The runner sends the initial prompt, drives to terminal, then walks
+`turns.json` — appending each `text` as a user message and driving to
+terminal again. The persisted message stream is the only state shared
+between turns; `secret.txt`-style fixtures inside `/workspace` work too.
+The scorer sees the final state of the working copy AND the full
+multi-turn transcript via `.zuno-eval/transcript.json`.
+
+## Inspection artifacts inside the sandbox
+
+Before `score.sh` runs, the runner uploads three files into
+`/workspace/.zuno-eval/`:
+
+- `events.json` — same shape as the artifacts dir.
+- `transcript.json` — same.
+- `tool-calls.json` — same.
+
+Deterministic scorers that need to assert on event payloads, tool-call
+patterns, or the final transcript should read these files. The
+`slack-output-shape` and `multi-turn-followup` tasks are the canonical
+examples.
