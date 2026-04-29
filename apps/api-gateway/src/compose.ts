@@ -14,7 +14,7 @@ import { createFsSkillRepository } from '@zuno/skills';
 import { createPostgresStorage } from '@zuno/storage';
 import type { Sandbox } from '@zuno/sandbox/interface';
 import type { Storage } from '@zuno/storage/interface';
-import type { LanguageModelV1 } from 'ai';
+import type { LanguageModelV3 } from '@ai-sdk/provider';
 import type { Env } from './env.js';
 
 export interface AuthConfig {
@@ -119,7 +119,7 @@ function composeSandbox(env: Env): Sandbox {
   }
 }
 
-function composeModel(env: Env): LanguageModelV1 {
+function composeModel(env: Env): LanguageModelV3 {
   switch (env.MODEL_PROVIDER) {
     case 'anthropic':
       return createAnthropicModel({

@@ -193,21 +193,19 @@ export function runSessionsMessagesConformance(factory: ConformanceFactory): voi
     });
 
     describe('UIMessage roundtrip', () => {
-      it('roundtrips a message with text + reasoning + tool-invocation parts', async () => {
+      it('roundtrips a message with text + reasoning + dynamic-tool parts', async () => {
         const created = await storage.createSession({ orgId: ORG, actor: { kind: 'user', userId: USER } });
         if (!created.isOk()) throw new Error('precondition');
 
         const inputParts: readonly UIMessagePart[] = [
           { type: 'text', text: 'I will look that up.' },
-          { type: 'reasoning', reasoning: 'The user asked about X; I should check the docs first.', details: [] },
+          { type: 'reasoning', text: 'The user asked about X; I should check the docs first.' },
           {
-            type: 'tool-invocation',
-            toolInvocation: {
-              state: 'call',
-              toolCallId: 'call_abc',
-              toolName: 'search_docs',
-              args: { query: 'X' },
-            },
+            type: 'dynamic-tool',
+            toolName: 'search_docs',
+            toolCallId: 'call_abc',
+            state: 'input-available',
+            input: { query: 'X' },
           },
         ];
 
@@ -227,15 +225,17 @@ export function runSessionsMessagesConformance(factory: ConformanceFactory): voi
         }
       });
 
-      it('roundtrips file and source parts', async () => {
+      it('roundtrips file and source-url parts', async () => {
         const created = await storage.createSession({ orgId: ORG, actor: { kind: 'user', userId: USER } });
         if (!created.isOk()) throw new Error('precondition');
 
         const inputParts: readonly UIMessagePart[] = [
-          { type: 'file', mimeType: 'image/png', data: 'iVBORw0KGgo=' },
+          { type: 'file', mediaType: 'image/png', url: 'data:image/png;base64,iVBORw0KGgo=' },
           {
-            type: 'source',
-            source: { sourceType: 'url', id: 'src-1', url: 'https://example.com/a', title: 'Example' },
+            type: 'source-url',
+            sourceId: 'src-1',
+            url: 'https://example.com/a',
+            title: 'Example',
           },
         ];
 
@@ -252,7 +252,11 @@ export function runSessionsMessagesConformance(factory: ConformanceFactory): voi
         }
       });
 
-      it('roundtrips experimental_attachments', async () => {
+      it('persists the attachments column independently of message parts', async () => {
+        // v6 dropped UIMessage.experimental_attachments. The harness's row
+        // still has an `attachments` JSONB column for out-of-band uploads,
+        // but it's no longer surfaced through the AI SDK message shape —
+        // callers read it via `parseAttachments` on the row instead.
         const created = await storage.createSession({ orgId: ORG, actor: { kind: 'user', userId: USER } });
         if (!created.isOk()) throw new Error('precondition');
 
@@ -264,30 +268,28 @@ export function runSessionsMessagesConformance(factory: ConformanceFactory): voi
         });
         expect(appended.isOk()).toBe(true);
 
+        // Round-trip via getMessages — parts come back, the attachment is
+        // preserved on disk but not on the v6 UIMessage shape.
         const list = await storage.getMessages(created.value.id);
         if (list.isOk()) {
-          expect(list.value[0]?.experimental_attachments).toEqual([
-            { name: 'screenshot.png', contentType: 'image/png', url: 'blob:abc' },
-          ]);
+          expect(list.value[0]?.parts).toEqual([{ type: 'text', text: 'see attached' }]);
         }
       });
     });
 
     describe('updateMessageParts', () => {
-      it("transitions a tool-invocation from 'call' to 'result' in place, preserving siblings", async () => {
+      it("transitions a dynamic-tool from 'input-available' to 'output-available' in place, preserving siblings", async () => {
         const created = await storage.createSession({ orgId: ORG, actor: { kind: 'user', userId: USER } });
         if (!created.isOk()) throw new Error('precondition');
 
         const callParts: readonly UIMessagePart[] = [
           { type: 'text', text: 'Let me check.' },
           {
-            type: 'tool-invocation',
-            toolInvocation: {
-              state: 'call',
-              toolCallId: 'call_xyz',
-              toolName: 'search_docs',
-              args: { query: 'rate limit' },
-            },
+            type: 'dynamic-tool',
+            toolName: 'search_docs',
+            toolCallId: 'call_xyz',
+            state: 'input-available',
+            input: { query: 'rate limit' },
           },
         ];
         const appended = await storage.appendMessage({
@@ -304,14 +306,12 @@ export function runSessionsMessagesConformance(factory: ConformanceFactory): voi
         const resultParts: readonly UIMessagePart[] = [
           { type: 'text', text: 'Let me check.' },
           {
-            type: 'tool-invocation',
-            toolInvocation: {
-              state: 'result',
-              toolCallId: 'call_xyz',
-              toolName: 'search_docs',
-              args: { query: 'rate limit' },
-              result: { hits: [{ doc: 'rate-limits.md' }] },
-            },
+            type: 'dynamic-tool',
+            toolName: 'search_docs',
+            toolCallId: 'call_xyz',
+            state: 'output-available',
+            input: { query: 'rate limit' },
+            output: { hits: [{ doc: 'rate-limits.md' }] },
           },
         ];
         const updated = await storage.updateMessageParts(messageRowId, resultParts);

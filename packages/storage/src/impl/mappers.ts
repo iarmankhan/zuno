@@ -103,78 +103,82 @@ export function rowToSession(row: unknown): Session {
   };
 }
 
-// AI SDK UIMessagePart Zod schemas. The shape mirrors AI SDK 4.3.x's
+// AI SDK v6 UIMessagePart Zod schemas. The shape mirrors AI SDK 6.x's
 // UIMessage['parts'][number] discriminated union. We validate at the storage
 // boundary on read AND write so garbage parts never reach the agent loop or
 // the UI renderer. Strict (no `.passthrough()`) so the inferred output type
 // is structurally compatible with AI SDK's UIMessagePart — unknown extra
 // fields from a future SDK version get stripped on read.
-const TextUIPartSchema = z.object({ type: z.literal('text'), text: z.string() });
-
-const ReasoningDetailSchema = z.union([
-  z.object({ type: z.literal('text'), text: z.string(), signature: z.string().optional() }),
-  z.object({ type: z.literal('redacted'), data: z.string() }),
-]);
+const TextUIPartSchema = z.object({
+  type: z.literal('text'),
+  text: z.string(),
+  state: z.enum(['streaming', 'done']).optional(),
+});
 
 const ReasoningUIPartSchema = z.object({
   type: z.literal('reasoning'),
-  reasoning: z.string(),
-  details: z.array(ReasoningDetailSchema),
+  text: z.string(),
+  state: z.enum(['streaming', 'done']).optional(),
 });
 
-const ToolInvocationSchema = z.discriminatedUnion('state', [
+// v6 represents runtime tool calls as `dynamic-tool` parts. The harness's
+// agent loop only emits this variant — TS template-literal `tool-${name}`
+// parts are reserved for callers that know the tool keyset at compile time.
+// The state enum mirrors `UIToolInvocation` from `ai`.
+const DynamicToolUIPartSchema = z.discriminatedUnion('state', [
   z.object({
-    state: z.literal('partial-call'),
-    toolCallId: z.string(),
+    type: z.literal('dynamic-tool'),
     toolName: z.string(),
-    args: z.unknown(),
-    step: z.number().int().optional(),
+    toolCallId: z.string(),
+    state: z.literal('input-streaming'),
+    input: z.unknown(),
   }),
   z.object({
-    state: z.literal('call'),
-    toolCallId: z.string(),
+    type: z.literal('dynamic-tool'),
     toolName: z.string(),
-    args: z.unknown(),
-    step: z.number().int().optional(),
+    toolCallId: z.string(),
+    state: z.literal('input-available'),
+    input: z.unknown(),
   }),
   z.object({
-    state: z.literal('result'),
-    toolCallId: z.string(),
+    type: z.literal('dynamic-tool'),
     toolName: z.string(),
-    args: z.unknown(),
-    result: z.unknown(),
-    step: z.number().int().optional(),
+    toolCallId: z.string(),
+    state: z.literal('output-available'),
+    input: z.unknown(),
+    output: z.unknown(),
+  }),
+  z.object({
+    type: z.literal('dynamic-tool'),
+    toolName: z.string(),
+    toolCallId: z.string(),
+    state: z.literal('output-error'),
+    input: z.unknown(),
+    errorText: z.string(),
   }),
 ]);
 
-const ToolInvocationUIPartSchema = z.object({
-  type: z.literal('tool-invocation'),
-  toolInvocation: ToolInvocationSchema,
-});
-
-const SourceUIPartSchema = z.object({
-  type: z.literal('source'),
-  source: z.object({
-    sourceType: z.literal('url'),
-    id: z.string(),
-    url: z.string(),
-    title: z.string().optional(),
-  }),
+const SourceUrlUIPartSchema = z.object({
+  type: z.literal('source-url'),
+  sourceId: z.string(),
+  url: z.string(),
+  title: z.string().optional(),
 });
 
 const FileUIPartSchema = z.object({
   type: z.literal('file'),
-  mimeType: z.string(),
-  data: z.string(),
+  mediaType: z.string(),
+  url: z.string(),
+  filename: z.string().optional(),
 });
 
 const StepStartUIPartSchema = z.object({ type: z.literal('step-start') });
 
-const UIMessagePartSchema = z.discriminatedUnion('type', [
+const UIMessagePartSchema = z.union([
   TextUIPartSchema,
   ReasoningUIPartSchema,
-  ToolInvocationUIPartSchema,
-  SourceUIPartSchema,
+  DynamicToolUIPartSchema,
+  SourceUrlUIPartSchema,
   FileUIPartSchema,
   StepStartUIPartSchema,
 ]);
@@ -185,7 +189,8 @@ const AttachmentSchema = z.object({
   url: z.string(),
 });
 
-const MessageRoleSchema: z.ZodType<MessageRole> = z.enum(['system', 'user', 'assistant', 'data']);
+// v6 dropped the 'data' role from UIMessage — only system/user/assistant remain.
+const MessageRoleSchema: z.ZodType<MessageRole> = z.enum(['system', 'user', 'assistant']);
 
 const MessageRowSchema = z.object({
   id: z.string().uuid(),
@@ -201,79 +206,63 @@ const MessageRowSchema = z.object({
 
 type ZodPart = z.infer<typeof UIMessagePartSchema>;
 type ZodAttachment = z.infer<typeof AttachmentSchema>;
-type ZodToolInvocation = z.infer<typeof ToolInvocationSchema>;
-
-// Build an AI SDK ToolInvocation from a Zod-parsed shape. The two types differ
-// only in `step?: number` vs `step?: number | undefined` under
-// exactOptionalPropertyTypes, so we copy field-by-field with a conditional
-// spread for `step`.
-function toToolInvocation(inv: ZodToolInvocation): Extract<UIMessagePart, { type: 'tool-invocation' }>['toolInvocation'] {
-  switch (inv.state) {
-    case 'partial-call':
-      return {
-        state: 'partial-call',
-        toolCallId: inv.toolCallId,
-        toolName: inv.toolName,
-        args: inv.args,
-        ...(inv.step !== undefined ? { step: inv.step } : {}),
-      };
-    case 'call':
-      return {
-        state: 'call',
-        toolCallId: inv.toolCallId,
-        toolName: inv.toolName,
-        args: inv.args,
-        ...(inv.step !== undefined ? { step: inv.step } : {}),
-      };
-    case 'result':
-      return {
-        state: 'result',
-        toolCallId: inv.toolCallId,
-        toolName: inv.toolName,
-        args: inv.args,
-        result: inv.result,
-        ...(inv.step !== undefined ? { step: inv.step } : {}),
-      };
-  }
-}
-
-type ZodReasoningDetail = z.infer<typeof ReasoningDetailSchema>;
-type AIReasoningDetail = Extract<UIMessagePart, { type: 'reasoning' }>['details'][number];
-
-function toReasoningDetail(d: ZodReasoningDetail): AIReasoningDetail {
-  if (d.type === 'text') {
-    if (d.signature !== undefined) {
-      return { type: 'text', text: d.text, signature: d.signature };
-    }
-    return { type: 'text', text: d.text };
-  }
-  return { type: 'redacted', data: d.data };
-}
 
 function toUIMessagePart(p: ZodPart): UIMessagePart {
   switch (p.type) {
     case 'text':
-      return { type: 'text', text: p.text };
+      return p.state !== undefined
+        ? { type: 'text', text: p.text, state: p.state }
+        : { type: 'text', text: p.text };
     case 'reasoning':
-      return {
-        type: 'reasoning',
-        reasoning: p.reasoning,
-        details: p.details.map(toReasoningDetail),
-      };
-    case 'tool-invocation':
-      return { type: 'tool-invocation', toolInvocation: toToolInvocation(p.toolInvocation) };
-    case 'source':
-      return {
-        type: 'source',
-        source: {
-          sourceType: p.source.sourceType,
-          id: p.source.id,
-          url: p.source.url,
-          ...(p.source.title !== undefined ? { title: p.source.title } : {}),
-        },
-      };
+      return p.state !== undefined
+        ? { type: 'reasoning', text: p.text, state: p.state }
+        : { type: 'reasoning', text: p.text };
+    case 'dynamic-tool':
+      switch (p.state) {
+        case 'input-streaming':
+          return {
+            type: 'dynamic-tool',
+            toolName: p.toolName,
+            toolCallId: p.toolCallId,
+            state: 'input-streaming',
+            input: p.input,
+          };
+        case 'input-available':
+          return {
+            type: 'dynamic-tool',
+            toolName: p.toolName,
+            toolCallId: p.toolCallId,
+            state: 'input-available',
+            input: p.input,
+          };
+        case 'output-available':
+          return {
+            type: 'dynamic-tool',
+            toolName: p.toolName,
+            toolCallId: p.toolCallId,
+            state: 'output-available',
+            input: p.input,
+            output: p.output,
+          };
+        case 'output-error':
+          return {
+            type: 'dynamic-tool',
+            toolName: p.toolName,
+            toolCallId: p.toolCallId,
+            state: 'output-error',
+            input: p.input,
+            errorText: p.errorText,
+          };
+      }
+      break;
+    case 'source-url':
+      return p.title !== undefined
+        ? { type: 'source-url', sourceId: p.sourceId, url: p.url, title: p.title }
+        : { type: 'source-url', sourceId: p.sourceId, url: p.url };
     case 'file':
-      return { type: 'file', mimeType: p.mimeType, data: p.data };
+      return p.filename !== undefined
+        ? { type: 'file', mediaType: p.mediaType, url: p.url, filename: p.filename }
+        : { type: 'file', mediaType: p.mediaType, url: p.url };
     case 'step-start':
       return { type: 'step-start' };
   }
@@ -285,14 +274,6 @@ function toAttachment(a: ZodAttachment): Attachment {
     ...(a.name !== undefined ? { name: a.name } : {}),
     ...(a.contentType !== undefined ? { contentType: a.contentType } : {}),
   };
-}
-
-function computeContent(parts: readonly UIMessagePart[]): string {
-  let out = '';
-  for (const p of parts) {
-    if (p.type === 'text') out += p.text;
-  }
-  return out;
 }
 
 export function parseUIMessageParts(raw: unknown): readonly UIMessagePart[] {
@@ -308,17 +289,15 @@ export function parseAttachments(raw: unknown): readonly Attachment[] {
 export function rowToMessage(row: unknown): Message {
   const parsed = MessageRowSchema.parse(row);
   const parts = parsed.parts.map(toUIMessagePart);
-  const message: Message = {
+  // v6 UIMessage no longer carries top-level `content` or
+  // `experimental_attachments`. The harness's storage row still has an
+  // `attachments` JSONB column for out-of-band uploads, but those are
+  // surfaced via `parseAttachments` rather than the message shape.
+  return {
     id: parsed.id,
     role: parsed.role,
     parts,
-    content: computeContent(parts),
-    createdAt: parsed.created_at,
-    ...(parsed.attachments !== null
-      ? { experimental_attachments: parsed.attachments.map(toAttachment) }
-      : {}),
   };
-  return message;
 }
 
 export function actorToRow(actor: Session['actor']): { actor_kind: 'user' | 'service_account'; actor_id: string } {

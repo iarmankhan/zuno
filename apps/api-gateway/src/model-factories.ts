@@ -1,6 +1,6 @@
 // Provider-specific model factories. Lives at the composition root, NOT in
 // `@zuno/agent-loop` — the harness is provider-agnostic and only consumes
-// `LanguageModelV1`. Adding a fifth provider should never require a change
+// `LanguageModelV3`. Adding a fifth provider should never require a change
 // to the agent-loop package; that's the integration-creep failure mode the
 // GitHub-App walk-back already established as a hard rule.
 
@@ -9,7 +9,7 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createVertex } from '@ai-sdk/google-vertex';
 import { createVertexAnthropic } from '@ai-sdk/google-vertex/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
-import type { LanguageModelV1 } from 'ai';
+import type { LanguageModelV3 } from '@ai-sdk/provider';
 
 interface ServiceAccountKey {
   type?: string;
@@ -26,7 +26,7 @@ export interface AnthropicModelConfig {
   readonly baseUrl?: string;
 }
 
-export function createAnthropicModel(config: AnthropicModelConfig): LanguageModelV1 {
+export function createAnthropicModel(config: AnthropicModelConfig): LanguageModelV3 {
   const provider = createAnthropic({
     apiKey: config.apiKey,
     ...(config.baseUrl !== undefined ? { baseURL: config.baseUrl } : {}),
@@ -46,7 +46,7 @@ export interface AnthropicVertexModelConfig {
  * commits, GCP-only data residency, or GCP-routed BAA preference. Falls back
  * to Application Default Credentials when `serviceAccountKey` is not provided.
  */
-export function createAnthropicVertexModel(config: AnthropicVertexModelConfig): LanguageModelV1 {
+export function createAnthropicVertexModel(config: AnthropicVertexModelConfig): LanguageModelV3 {
   const provider = createVertexAnthropic({
     project: config.project,
     location: config.location,
@@ -68,7 +68,7 @@ export interface GeminiVertexModelConfig {
  * Gemini served via Google Vertex AI. Alternative for testing and for
  * cost-sensitive customers — meaningful price/perf delta vs Claude.
  */
-export function createGeminiVertexModel(config: GeminiVertexModelConfig): LanguageModelV1 {
+export function createGeminiVertexModel(config: GeminiVertexModelConfig): LanguageModelV3 {
   const provider = createVertex({
     project: config.project,
     location: config.location,
@@ -90,7 +90,7 @@ export interface OpenAIModelConfig {
  * OpenAI direct (or Azure OpenAI / proxy via `baseUrl`). For customers
  * standardized on OpenAI; also useful as a sanity-check second-opinion in dev.
  */
-export function createOpenAIModel(config: OpenAIModelConfig): LanguageModelV1 {
+export function createOpenAIModel(config: OpenAIModelConfig): LanguageModelV3 {
   const provider = createOpenAI({
     apiKey: config.apiKey,
     ...(config.baseUrl !== undefined ? { baseURL: config.baseUrl } : {}),

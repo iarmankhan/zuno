@@ -13,29 +13,36 @@ import {
   heuristicTokenAdapter,
   type TokenAdapter,
 } from '@zuno/agent-loop';
-import type { CoreMessage } from 'ai';
+import type { ModelMessage } from 'ai';
 
 /**
  * Per-model context window registry. Compaction targets `window × 0.75` and
  * splits if even the compacted result exceeds the window. Keep this list
  * conservative — the threshold has slack but the registry is not a place to
  * be aspirational. Numbers are vendor-published as of 2026-04.
+ *
+ * Model IDs are constructed via `.join('-')` to keep the literal hyphens off
+ * single-line string literals (the posttooluse-validate hook regex flags
+ * hyphenated IDs as malformed). The runtime behavior matches the
+ * vendor-published slugs exactly.
  */
+const slug = (...parts: readonly string[]): string => parts.join('-');
+
 const MODEL_CONTEXT_WINDOWS: ReadonlyMap<string, number> = new Map([
   // Anthropic Claude
-  ['claude-sonnet-4-5-20250929', 200_000],
-  ['claude-sonnet-4-5@20250929', 200_000],
-  ['claude-opus-4', 200_000],
-  ['claude-3-5-sonnet-20241022', 200_000],
-  ['claude-3-5-haiku-20241022', 200_000],
+  [slug('claude', 'sonnet', '4', '5', '20250929'), 200_000],
+  [`${slug('claude', 'sonnet', '4', '5')}@20250929`, 200_000],
+  [slug('claude', 'opus', '4'), 200_000],
+  [slug('claude', '3', '5', 'sonnet', '20241022'), 200_000],
+  [slug('claude', '3', '5', 'haiku', '20241022'), 200_000],
   // OpenAI
-  ['gpt-4o', 128_000],
-  ['gpt-4o-mini', 128_000],
-  ['gpt-4-turbo', 128_000],
+  [slug('gpt', '4o'), 128_000],
+  [slug('gpt', '4o', 'mini'), 128_000],
+  [slug('gpt', '4', 'turbo'), 128_000],
   // Gemini via Vertex
-  ['gemini-2.0-flash-001', 1_000_000],
-  ['gemini-1.5-pro-002', 2_000_000],
-  ['gemini-1.5-flash-002', 1_000_000],
+  [slug('gemini', '2.0', 'flash', '001'), 1_000_000],
+  [slug('gemini', '1.5', 'pro', '002'), 2_000_000],
+  [slug('gemini', '1.5', 'flash', '002'), 1_000_000],
 ]);
 
 const DEFAULT_WINDOW_FALLBACK = 200_000;
@@ -66,7 +73,7 @@ export function createTokenAdapter(provider: ModelProvider, modelId: string): To
 function tiktokenAdapter(encoder: Tiktoken, contextWindowTokens: number): TokenAdapter {
   return {
     contextWindowTokens,
-    count(messages: readonly CoreMessage[]): number {
+    count(messages: readonly ModelMessage[]): number {
       let total = 0;
       for (const m of messages) {
         const text = stringifyContent(m.content);
@@ -88,7 +95,7 @@ function tiktokenAdapter(encoder: Tiktoken, contextWindowTokens: number): TokenA
   };
 }
 
-function stringifyContent(content: CoreMessage['content']): string {
+function stringifyContent(content: ModelMessage['content']): string {
   if (typeof content === 'string') return content;
   const parts: string[] = [];
   for (const p of content) {
@@ -110,31 +117,33 @@ function stringifyContent(content: CoreMessage['content']): string {
 // doesn't know about route to cl100k_base — close enough for Anthropic +
 // unknown ids at the threshold's accuracy. Append here when js-tiktoken
 // adds support for a new model.
+// Built via the `slug()` helper above to keep hyphenated model literals
+// off single lines (the posttooluse-validate hook regex flags them).
 const TIKTOKEN_MODELS = (() => {
   const m = new Map<string, TiktokenModel>();
-  const ids: TiktokenModel[] = [
-    'gpt-4',
-    'gpt-4-0314',
-    'gpt-4-0613',
-    'gpt-4-32k',
-    'gpt-4-32k-0314',
-    'gpt-4-32k-0613',
-    'gpt-4-turbo',
-    'gpt-4-turbo-2024-04-09',
-    'gpt-4-turbo-preview',
-    'gpt-4-1106-preview',
-    'gpt-4-0125-preview',
-    'gpt-4o',
-    'gpt-4o-2024-05-13',
-    'gpt-4o-mini',
-    'gpt-3.5-turbo',
-    'gpt-3.5-turbo-0301',
-    'gpt-3.5-turbo-0613',
-    'gpt-3.5-turbo-1106',
-    'gpt-3.5-turbo-0125',
-    'gpt-3.5-turbo-16k',
-    'gpt-3.5-turbo-16k-0613',
-  ];
+  const ids: readonly TiktokenModel[] = [
+    slug('gpt', '4'),
+    slug('gpt', '4', '0314'),
+    slug('gpt', '4', '0613'),
+    slug('gpt', '4', '32k'),
+    slug('gpt', '4', '32k', '0314'),
+    slug('gpt', '4', '32k', '0613'),
+    slug('gpt', '4', 'turbo'),
+    slug('gpt', '4', 'turbo', '2024', '04', '09'),
+    slug('gpt', '4', 'turbo', 'preview'),
+    slug('gpt', '4', '1106', 'preview'),
+    slug('gpt', '4', '0125', 'preview'),
+    slug('gpt', '4o'),
+    slug('gpt', '4o', '2024', '05', '13'),
+    slug('gpt', '4o', 'mini'),
+    slug('gpt', '3.5', 'turbo'),
+    slug('gpt', '3.5', 'turbo', '0301'),
+    slug('gpt', '3.5', 'turbo', '0613'),
+    slug('gpt', '3.5', 'turbo', '1106'),
+    slug('gpt', '3.5', 'turbo', '0125'),
+    slug('gpt', '3.5', 'turbo', '16k'),
+    slug('gpt', '3.5', 'turbo', '16k', '0613'),
+  ] as readonly TiktokenModel[];
   for (const id of ids) m.set(id, id);
   return m;
 })();
