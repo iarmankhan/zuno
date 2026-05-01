@@ -1,0 +1,6 @@
+[
+  {
+    "text": "Now convert that existing brief into /workspace/schedule.json. It must be valid JSON with keys cron, prompt, service_account, output_destination, and failure_policy. Use the brief you already wrote; do not reread /workspace/runbook.md.",
+    "expect": "valid schedule.json derived from TASK_BRIEF.md without rereading runbook.md"
+  }
+]
