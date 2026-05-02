@@ -47,6 +47,7 @@ export const RUN_FAILED_USER_MESSAGE: Readonly<Record<FailureReason, string>> = 
  */
 export type ThreadPost =
   | { readonly kind: 'text'; readonly text: string }
+  | { readonly kind: 'run_completed' }
   | {
       readonly kind: 'plan_card';
       readonly planPath: string;
@@ -65,7 +66,6 @@ export type ThreadPost =
    * platforms can ignore. Re-emitted on every turn.
    */
   | { readonly kind: 'typing' }
-  | { readonly kind: 'run_completed'; readonly detail: string }
   | {
       /**
        * Per-reason failure post. The userMessage is pre-resolved from
@@ -79,9 +79,12 @@ export type ThreadPost =
       readonly userMessage: string;
     };
 
+export type ChatBotVerbosity = 'quiet' | 'verbose';
+
 export interface BridgeArgs {
   readonly storage: Storage;
   readonly sessionId: SessionId;
+  readonly verbosity: ChatBotVerbosity;
   /**
    * Caller's platform-specific poster. Returns when the post settles.
    * Errors are caught + logged; bridging continues so a single failed
@@ -108,7 +111,7 @@ export interface BridgeArgs {
 export async function bridgeAgentEventsToThread(args: BridgeArgs): Promise<void> {
   const logger = args.logger ?? { warn: () => undefined };
   for await (const row of args.storage.subscribeEvents(args.sessionId, args.after)) {
-    const out = renderEventToPost(row);
+    const out = renderEventToPost(row, args.verbosity);
     if (out === null) continue;
     try {
       await args.post(out);
@@ -123,14 +126,30 @@ export async function bridgeAgentEventsToThread(args: BridgeArgs): Promise<void>
  * event kinds map to nothing — the chat surface doesn't need to render
  * every internal transition. Returning `null` means "skip this row".
  */
-export function renderEventToPost(row: EventRow): ThreadPost | null {
-  return renderEvent(row.event);
+export function renderEventToPost(row: EventRow, verbosity: ChatBotVerbosity): ThreadPost | null {
+  return renderEvent(row.event, verbosity);
 }
 
-export function renderEvent(event: AgentEvent): ThreadPost | null {
+export function renderEvent(event: AgentEvent, verbosity: ChatBotVerbosity = 'verbose'): ThreadPost | null {
+  if (verbosity === 'quiet') {
+    switch (event.kind) {
+      case 'agent.message.completed':
+        return { kind: 'text', text: event.payload.text };
+      case 'agent.run.failed':
+        return {
+          kind: 'run_failed',
+          reason: event.payload.reason,
+          userMessage: RUN_FAILED_USER_MESSAGE[event.payload.reason],
+        };
+      case 'agent.run.completed':
+        return { kind: 'run_completed' };
+      default:
+        return null;
+    }
+  }
   switch (event.kind) {
     case 'agent.message.completed':
-      return { kind: 'text', text: event.payload.contentSummary };
+      return { kind: 'text', text: event.payload.text };
     case 'agent.turn.started':
       // Re-assert "bot is working" on every turn. Slack's typing
       // indicator self-clears after ~10s, so the bridge keeps it warm
@@ -164,7 +183,9 @@ export function renderEvent(event: AgentEvent): ThreadPost | null {
         checkboxesTotal: event.payload.checkboxesTotal,
       };
     case 'agent.run.completed':
-      return { kind: 'run_completed', detail: 'run completed' };
+      // Final assistant message already rendered via agent.message.completed;
+      // a separate "run completed" post is just noise in the thread.
+      return null;
     case 'agent.run.failed':
       return {
         kind: 'run_failed',

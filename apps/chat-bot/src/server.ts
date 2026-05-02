@@ -20,6 +20,7 @@ import { Hono } from 'hono';
 import { createPostgresStorage } from '@zuno/storage';
 import {
   bridgeAgentEventsToThread,
+  type ChatBotVerbosity,
   type ThreadPost,
 } from '@zuno/chat-bot-glue';
 import { sessionId as brandSessionId } from '@zuno/shared';
@@ -119,7 +120,7 @@ async function startFreshRun(thread: StartFreshRunThread, rawText: string): Prom
     return;
   }
   await thread.subscribe();
-  startBridge(thread.id, brandSessionId(created.sessionId), (post) =>
+  startBridge(thread.id, brandSessionId(created.sessionId), env.CHAT_BOT_VERBOSITY, (post) =>
     threadPostToSlack(thread, post),
   );
 }
@@ -161,6 +162,7 @@ const liveBridges = new Set<string>();
 function startBridge(
   threadId: string,
   sessionIdValue: ReturnType<typeof brandSessionId>,
+  verbosity: ChatBotVerbosity,
   post: (out: ThreadPost) => Promise<void>,
 ): void {
   const key = `slack:${threadId}:${String(sessionIdValue)}`;
@@ -169,15 +171,18 @@ function startBridge(
   void (async () => {
     // Fire the typing dot before the first event lands — keeps the
     // user from seeing dead air while the agent boots its first turn.
-    try {
-      await post({ kind: 'typing' });
-    } catch {
-      /* indicator failure is harmless; bridging continues */
+    if (verbosity === 'verbose') {
+      try {
+        await post({ kind: 'typing' });
+      } catch {
+        /* indicator failure is harmless; bridging continues */
+      }
     }
     try {
       await bridgeAgentEventsToThread({
         storage,
         sessionId: sessionIdValue,
+        verbosity,
         post,
         logger: {
           warn: (m) => {
@@ -230,11 +235,11 @@ async function threadPostToSlack(thread: ThreadLike, post: ThreadPost): Promise<
       // shows "Zuno is typing…" natively).
       await thread.startTyping();
       return;
-    case 'run_completed':
-      await thread.post(`✅ ${post.detail}`);
-      return;
     case 'run_failed':
       await thread.post(`❌ ${post.userMessage}`);
+      return;
+    case 'run_completed':
+      await thread.post('✅ run completed');
       return;
   }
 }

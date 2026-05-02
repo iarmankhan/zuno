@@ -32,6 +32,7 @@ const EnvSchema = z.object({
   // Multi-org Slack-workspace mapping is M3 — needs Better Auth
   // organization-plugin install flow + per-workspace bot tokens.
   CHAT_BOT_DEFAULT_ORG_ID: z.string().uuid(),
+  CHAT_BOT_VERBOSITY: z.enum(['quiet', 'verbose']).default('quiet'),
 
   PORT: z.coerce.number().int().positive().default(8081),
 });

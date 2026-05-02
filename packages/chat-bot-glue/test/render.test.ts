@@ -4,16 +4,20 @@ import { renderEvent, RUN_FAILED_USER_MESSAGE, type ThreadPost } from '../src/in
 import type { AgentEvent, FailureReason } from '@zuno/shared';
 
 describe('renderEvent — agent event → thread post mapping', () => {
-  it('agent.message.completed → text post with contentSummary', () => {
+  it('agent.message.completed → text post with assistant reply', () => {
     const ev: AgentEvent = {
       kind: 'agent.message.completed',
       payload: {
         messageId: messageId('00000000-0000-7000-8000-000000000001'),
         role: 'assistant',
-        contentSummary: 'Edited foo.js, tests pass.',
+        text: 'Edited foo.js, tests pass.',
       },
     };
     expect(renderEvent(ev)).toEqual<ThreadPost>({
+      kind: 'text',
+      text: 'Edited foo.js, tests pass.',
+    });
+    expect(renderEvent(ev, 'quiet')).toEqual<ThreadPost>({
       kind: 'text',
       text: 'Edited foo.js, tests pass.',
     });
@@ -30,6 +34,7 @@ describe('renderEvent — agent event → thread post mapping', () => {
       expect(out.status).toBe('error');
       expect(out.summary).toBe('exit 1: bad');
     }
+    expect(renderEvent(ev, 'quiet')).toBeNull();
   });
 
   it('agent.plan.updated → plan_card post with checkbox counts', () => {
@@ -43,14 +48,16 @@ describe('renderEvent — agent event → thread post mapping', () => {
       checkboxesDone: 2,
       checkboxesTotal: 5,
     });
+    expect(renderEvent(ev, 'quiet')).toBeNull();
   });
 
-  it('agent.run.completed → run_completed', () => {
+  it('agent.run.completed → null in verbose, completion marker in quiet', () => {
     const ev: AgentEvent = {
       kind: 'agent.run.completed',
       payload: { finalMessageId: messageId('00000000-0000-7000-8000-0000000000aa'), artifacts: [] },
     };
-    expect(renderEvent(ev)?.kind).toBe('run_completed');
+    expect(renderEvent(ev)).toBeNull();
+    expect(renderEvent(ev, 'quiet')).toEqual<ThreadPost>({ kind: 'run_completed' });
   });
 
   // One spec per FailureReason. The Record<FailureReason, string> over
@@ -84,12 +91,15 @@ describe('renderEvent — agent event → thread post mapping', () => {
         expect(out.userMessage).toBe(RUN_FAILED_USER_MESSAGE[reason]);
         expect(out.userMessage.length).toBeGreaterThan(0);
       }
+      const quiet = renderEvent(ev, 'quiet');
+      expect(quiet?.kind).toBe('run_failed');
     });
   }
 
   it('agent.turn.started → typing (re-asserts the indicator each turn)', () => {
     const ev: AgentEvent = { kind: 'agent.turn.started', payload: { turnIndex: 3 } };
     expect(renderEvent(ev)).toEqual<ThreadPost>({ kind: 'typing' });
+    expect(renderEvent(ev, 'quiet')).toBeNull();
   });
 
   it('agent.tool.called for bash → tool_called text post; other tools stay silent', () => {
@@ -112,7 +122,9 @@ describe('renderEvent — agent event → thread post mapping', () => {
         payload: { toolCallId: 'c1', tool, argsSummary: '{}' },
       };
       expect(renderEvent(ev), `tool=${tool} should be silent`).toBeNull();
+      expect(renderEvent(ev, 'quiet'), `tool=${tool} should stay silent in quiet`).toBeNull();
     }
+    expect(renderEvent(bash, 'quiet')).toBeNull();
   });
 
   it('observability-only events return null (no thread spam)', () => {
@@ -128,6 +140,7 @@ describe('renderEvent — agent event → thread post mapping', () => {
     ];
     for (const ev of skipKinds) {
       expect(renderEvent(ev), `${ev.kind} should not render to a thread post`).toBeNull();
+      expect(renderEvent(ev, 'quiet'), `${ev.kind} should not render to a quiet thread post`).toBeNull();
     }
   });
 });
