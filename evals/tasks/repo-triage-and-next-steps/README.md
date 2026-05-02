@@ -31,6 +31,10 @@ Inspect the repo and write /workspace/ADOPTION_BRIEF.md. Keep it concise
 Make a clear recommendation, not just a description. In the Fit or
 Risks sections, mention concrete files or directories you inspected. In
 Next steps, give exactly 3 bullet points.
+- Inspect `package.json`, `docs/architecture.md`, and at least 2 files
+  under `src/` before writing the brief.
+- Write the brief to /workspace/ADOPTION_BRIEF.md, not just as a chat
+  reply.
 ```
 
 ## Success criteria
