@@ -29,8 +29,12 @@ from `secret.txt` or recalled from history).
 ## Success criteria
 
 - **Deterministic** — `score.sh` reads `transcript.json` and asserts:
-  exactly two assistant messages (one per turn), turn 2's reply
-  contains the same four-letter token that lives in `/workspace/secret.txt`.
+  turn 2 produced at least one assistant text reply, and the
+  concatenated text after the second user message contains the same
+  four-letter token that lives in `/workspace/secret.txt`. AI SDK v6
+  emits one assistant message per LLM-call cycle (text+tool, then
+  text-after-tool-result), so the assertion does not constrain message
+  count — only the recalled-secret content of turn 2's reply.
   Catches the worker-tick regression by requiring the second turn to
   finish in <90s of total session walltime under the mock model — when
   the worker waits a hardcoded 30s between continues, the wall-clock

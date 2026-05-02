@@ -21,14 +21,22 @@ verdict="$(node -e '
   if (!/^[a-z]{4}$/.test(secret)) {
     failures.push("secret.txt is not a four-letter lowercase word: " + JSON.stringify(secret));
   }
-  const assistantMessages = messages.filter((m) => m.role === "assistant");
-  if (assistantMessages.length !== 2) {
-    failures.push("expected exactly 2 assistant messages (one per turn); got " + assistantMessages.length);
+  let lastUserIdx = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === "user") { lastUserIdx = i; break; }
   }
-  const turn2Reply = assistantMessages[1]?.parts
-    ?.filter((p) => p.type === "text")
+  if (lastUserIdx < 0) {
+    failures.push("transcript has no user messages");
+  }
+  const turn2Reply = messages
+    .slice(lastUserIdx + 1)
+    .filter((m) => m.role === "assistant")
+    .flatMap((m) => (m.parts ?? []).filter((p) => p.type === "text"))
     .map((p) => p.text)
-    .join("") ?? "";
+    .join(" ");
+  if (turn2Reply.trim().length === 0) {
+    failures.push("turn 2 produced no assistant text after the second user message");
+  }
   if (!new RegExp("\\b" + secret + "\\b", "i").test(turn2Reply)) {
     failures.push("turn 2 reply does not mention the secret word " + JSON.stringify(secret));
   }
