@@ -133,6 +133,10 @@ export function renderEvent(event: AgentEvent, verbosity: ChatBotVerbosity = 've
   if (verbosity === 'quiet') {
     switch (event.kind) {
       case 'agent.message.completed':
+        // v6 emits one assistant message per LLM-call cycle. Tool-call-only
+        // turns have empty text — Slack rejects empty `chat.postMessage`
+        // with `no_text`, so skip the post entirely.
+        if (event.payload.text.trim().length === 0) return null;
         return { kind: 'text', text: event.payload.text };
       case 'agent.run.failed':
         return {
@@ -149,6 +153,7 @@ export function renderEvent(event: AgentEvent, verbosity: ChatBotVerbosity = 've
   }
   switch (event.kind) {
     case 'agent.message.completed':
+      if (event.payload.text.trim().length === 0) return null;
       return { kind: 'text', text: event.payload.text };
     case 'agent.turn.started':
       // Re-assert "bot is working" on every turn. Slack's typing

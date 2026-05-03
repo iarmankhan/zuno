@@ -23,6 +23,32 @@ describe('renderEvent — agent event → thread post mapping', () => {
     });
   });
 
+  it('agent.message.completed with empty text → null in both modes (v6 tool-call-only turn; Slack rejects no_text)', () => {
+    const ev: AgentEvent = {
+      kind: 'agent.message.completed',
+      payload: {
+        messageId: messageId('00000000-0000-7000-8000-000000000099'),
+        role: 'assistant',
+        text: '',
+      },
+    };
+    expect(renderEvent(ev)).toBeNull();
+    expect(renderEvent(ev, 'quiet')).toBeNull();
+  });
+
+  it('agent.message.completed with whitespace-only text → null in both modes', () => {
+    const ev: AgentEvent = {
+      kind: 'agent.message.completed',
+      payload: {
+        messageId: messageId('00000000-0000-7000-8000-0000000000a0'),
+        role: 'assistant',
+        text: '   \n\t  ',
+      },
+    };
+    expect(renderEvent(ev)).toBeNull();
+    expect(renderEvent(ev, 'quiet')).toBeNull();
+  });
+
   it('agent.tool.completed → tool_completed post (status + summary preserved)', () => {
     const ev: AgentEvent = {
       kind: 'agent.tool.completed',
