@@ -51,13 +51,13 @@ describe('renderEvent — agent event → thread post mapping', () => {
     expect(renderEvent(ev, 'quiet')).toBeNull();
   });
 
-  it('agent.run.completed → null in verbose, completion marker in quiet', () => {
+  it('agent.run.completed → null in both verbose and quiet (final message already rendered)', () => {
     const ev: AgentEvent = {
       kind: 'agent.run.completed',
       payload: { finalMessageId: messageId('00000000-0000-7000-8000-0000000000aa'), artifacts: [] },
     };
     expect(renderEvent(ev)).toBeNull();
-    expect(renderEvent(ev, 'quiet')).toEqual<ThreadPost>({ kind: 'run_completed' });
+    expect(renderEvent(ev, 'quiet')).toBeNull();
   });
 
   // One spec per FailureReason. The Record<FailureReason, string> over

@@ -141,8 +141,9 @@ export function renderEvent(event: AgentEvent, verbosity: ChatBotVerbosity = 've
           reason: event.payload.reason,
           userMessage: RUN_FAILED_USER_MESSAGE[event.payload.reason],
         };
-      case 'agent.run.completed':
-        return { kind: 'run_completed' };
+      // agent.run.completed: the final assistant message already rendered
+      // via agent.message.completed; an extra "run completed" post is just
+      // noise. Verbose mode drops it for the same reason.
       default:
         return null;
     }
