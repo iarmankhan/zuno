@@ -8,6 +8,7 @@ import {
   type WorkingCopyId,
 } from '@zuno/shared';
 import {
+  type AttachWorkingCopyInput,
   archiveRef as brandArchiveRef,
   type ArchiveRef,
   type CreateWorkingCopyInput,
@@ -44,6 +45,13 @@ export interface DaytonaSandboxConfig {
    * outbound network (matches local-docker's M1 default).
    */
   readonly networkAllowList?: string;
+  /**
+   * Daytona-side idle auto-stop delay, in minutes. This is a cost safety net:
+   * even if the harness janitor misses a session, the vendor will stop idle
+   * sandboxes so they do not keep burning runtime spend. Reuse stays intact
+   * because stopped sandboxes can be started again.
+   */
+  readonly autoStopIntervalMinutes?: number;
   /** Default exec timeout when the caller does not supply one. */
   readonly defaultExecTimeoutMs?: number;
   /**
@@ -61,6 +69,7 @@ export interface DaytonaSandboxConfig {
 
 const DEFAULT_IMAGE = 'node:22-bookworm';
 const DEFAULT_EXEC_TIMEOUT_MS = 10 * 60 * 1000;
+const DEFAULT_AUTO_STOP_INTERVAL_MINUTES = 5;
 const WORK_DIR = '/workspace';
 
 function failed(reason: string): SandboxError {
@@ -90,20 +99,109 @@ interface WorkingCopyRecord {
   readonly snapshotRef: string;
 }
 
-export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
+// Daytona label key carrying our WorkingCopyId. Recovery on a Map miss
+// pivots on this — `daytona.list({ [WC_ID_LABEL]: id })` returns the
+// SDK Sandbox object so any process (including a freshly-restarted
+// gateway) can resolve a persisted WorkingCopyId without per-vendor
+// state stashed somewhere else.
+const WC_ID_LABEL = 'zuno.wc-id';
+const SESSION_ID_LABEL = 'zuno.session-id';
+const BRANCH_LABEL = 'zuno.branch';
+
+export interface DaytonaSandboxTestHooks {
+  /**
+   * Test-only: drop the in-process Map cache. Lets the conformance
+   * suite simulate a gateway restart so we exercise the
+   * `daytona.list`-based recovery path end-to-end without spinning up a
+   * second process.
+   */
+  readonly dropCache: () => void;
+}
+
+export function createDaytonaSandbox(
+  config: DaytonaSandboxConfig,
+): Sandbox & { readonly __testHooks: DaytonaSandboxTestHooks } {
   const daytona = new Daytona({
     apiKey: config.apiKey,
     ...(config.apiUrl !== undefined ? { apiUrl: config.apiUrl } : {}),
   });
   const defaultImage = config.defaultImage ?? DEFAULT_IMAGE;
   const defaultExecTimeoutMs = config.defaultExecTimeoutMs ?? DEFAULT_EXEC_TIMEOUT_MS;
+  const autoStopInterval = config.autoStopIntervalMinutes ?? DEFAULT_AUTO_STOP_INTERVAL_MINUTES;
   const autoDeleteInterval = config.autoDeleteIntervalMinutes ?? -1;
   const copies = new Map<WorkingCopyId, WorkingCopyRecord>();
 
-  function getRecord(id: WorkingCopyId): Result<WorkingCopyRecord, SandboxError> {
-    const r = copies.get(id);
-    if (r === undefined) return err(notProvisioned(`unknown working copy ${id}`));
-    return ok(r);
+  function registerCopy(id: WorkingCopyId, record: WorkingCopyRecord): void {
+    copies.set(id, record);
+    console.warn(
+      `[zuno/sandbox-daytona] register wc=${id} sandbox=${record.sandbox.id} mapSize=${String(copies.size)}`,
+    );
+  }
+
+  function unregisterCopy(id: WorkingCopyId, cause: string): void {
+    if (copies.delete(id)) {
+      console.warn(
+        `[zuno/sandbox-daytona] unregister wc=${id} cause=${cause} mapSize=${String(copies.size)}`,
+      );
+    }
+  }
+
+  async function recoverFromLabel(
+    id: WorkingCopyId,
+  ): Promise<WorkingCopyRecord | null> {
+    try {
+      const page = await daytona.list({ [WC_ID_LABEL]: id });
+      const match = page.items[0];
+      if (match === undefined) return null;
+      // The recovered sandbox may have been stopped (paused state) —
+      // resumeWorkingCopy is responsible for explicitly restarting it.
+      // Bare recovery just hydrates the SDK handle; callers that need
+      // a running sandbox call waitUntilStarted themselves (or rely on
+      // executeCommand's own readiness handling).
+      const branchName =
+        typeof match.labels[BRANCH_LABEL] === 'string' ? match.labels[BRANCH_LABEL] : 'recovered';
+      const snapshotRef = match.snapshot ?? defaultImage;
+      const record: WorkingCopyRecord = { sandbox: match, branchName, snapshotRef };
+      console.warn(
+        `[zuno/sandbox-daytona] recovered wc=${id} from label sandbox=${match.id}`,
+      );
+      return record;
+    } catch (e) {
+      console.warn(
+        `[zuno/sandbox-daytona] recovery failed wc=${id}: ${stringifyError(e)}`,
+      );
+      return null;
+    }
+  }
+
+  async function getRecord(
+    id: WorkingCopyId,
+  ): Promise<Result<WorkingCopyRecord, SandboxError>> {
+    const cached = copies.get(id);
+    if (cached !== undefined) return ok(cached);
+    const recovered = await recoverFromLabel(id);
+    if (recovered === null) {
+      console.warn(
+        `[zuno/sandbox-daytona] getRecord MISS wc=${id} mapSize=${String(copies.size)}`,
+      );
+      return err(notProvisioned(`unknown working copy ${id}`));
+    }
+    registerCopy(id, recovered);
+    return ok(recovered);
+  }
+
+  async function ensureStarted(
+    record: WorkingCopyRecord,
+  ): Promise<Result<WorkingCopyRecord, SandboxError>> {
+    const state = record.sandbox.state;
+    if (state !== 'stopped' && state !== 'archived') return ok(record);
+    try {
+      await daytona.start(record.sandbox);
+      await record.sandbox.waitUntilStarted(60);
+      return ok(record);
+    } catch (e) {
+      return err(unavailable(`sandbox failed to restart from ${String(state)}: ${stringifyError(e)}`));
+    }
   }
 
   async function ensureWorkdir(sandbox: DaytonaSandbox): Promise<Result<void, SandboxError>> {
@@ -223,11 +321,16 @@ export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
       input: CreateWorkingCopyInput,
     ): Promise<Result<ProvisionedWorkingCopy, SandboxError>> {
       const image: string = input.fromSnapshot ?? defaultImage;
+      // Mint the WC id before daytona.create so we can include it in
+      // the sandbox's labels. That label is what enables cross-process
+      // recovery via daytona.list({ [WC_ID_LABEL]: id }).
+      const idValue = brandWorkingCopyId(newId());
       try {
         const sandbox = await daytona.create(
           {
             image,
             ...(input.env !== undefined ? { envVars: input.env } : {}),
+            autoStopInterval,
             ...(config.resources !== undefined ? { resources: config.resources } : {}),
             ...(config.networkAllowList !== undefined
               ? { networkAllowList: config.networkAllowList, networkBlockAll: true }
@@ -241,7 +344,11 @@ export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
             // test sandboxes can't pile up against the account quota.
             ephemeral: false,
             autoDeleteInterval,
-            labels: { 'zuno.session-id': input.sessionId, 'zuno.branch': input.branchName },
+            labels: {
+              [SESSION_ID_LABEL]: input.sessionId,
+              [BRANCH_LABEL]: input.branchName,
+              [WC_ID_LABEL]: idValue,
+            },
           },
           { timeout: 120 },
         );
@@ -256,8 +363,7 @@ export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
           await daytona.delete(sandbox).catch(() => undefined);
           return err(unavailable(`sandbox failed to reach started state: ${stringifyError(waitErr)}`));
         }
-        const idValue = brandWorkingCopyId(newId());
-        copies.set(idValue, {
+        registerCopy(idValue, {
           sandbox,
           branchName: input.branchName,
           snapshotRef: image,
@@ -265,7 +371,7 @@ export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
         const ensured = await ensureWorkdir(sandbox);
         if (ensured.isErr()) {
           await daytona.delete(sandbox).catch(() => undefined);
-          copies.delete(idValue);
+          unregisterCopy(idValue, 'ensureWorkdir-failed');
           return err(ensured.error);
         }
         return ok({ workingCopyId: idValue, sandboxRef: sandbox.id });
@@ -274,12 +380,29 @@ export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
       }
     },
 
+    async attachWorkingCopy(
+      _input: AttachWorkingCopyInput,
+    ): Promise<Result<ProvisionedWorkingCopy, SandboxError>> {
+      return err({
+        kind: 'unsupported_operation',
+        reason: 'daytona cannot attach to an externally managed execution target',
+      });
+    },
+
     async destroyWorkingCopy(id: WorkingCopyId): Promise<Result<void, SandboxError>> {
-      const r = copies.get(id);
-      if (r === undefined) return ok(undefined);
-      copies.delete(id);
+      // Use the recovering getRecord so we can clean up sandboxes that
+      // exist in Daytona but aren't in our cache (e.g. after a gateway
+      // restart where the harness still has the WC id but our Map is
+      // cold). Returning ok-without-action when truly absent is still
+      // correct — destroy is idempotent.
+      const r = await getRecord(id);
+      if (r.isErr()) {
+        if (r.error.kind === 'not_provisioned') return ok(undefined);
+        return err(r.error);
+      }
+      unregisterCopy(id, 'destroyWorkingCopy');
       try {
-        await daytona.delete(r.sandbox);
+        await daytona.delete(r.value.sandbox);
         return ok(undefined);
       } catch (e) {
         return err(failed(`daytona.delete failed: ${stringifyError(e)}`));
@@ -287,18 +410,25 @@ export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
     },
 
     async pauseWorkingCopy(id: WorkingCopyId): Promise<Result<void, SandboxError>> {
-      const r = getRecord(id);
+      const r = await getRecord(id);
       if (r.isErr()) return err(r.error);
       try {
         await daytona.stop(r.value.sandbox);
         return ok(undefined);
       } catch (e) {
+        // Daytona's vendor-side auto-stop (DAYTONA_AUTO_STOP_INTERVAL_MINUTES)
+        // can race the app-side janitor. When the sandbox is already stopped,
+        // Daytona throws "Sandbox is not started" — but the goal of pause is
+        // "be stopped," which is already true. Treat as a no-op success so
+        // the janitor advances storage state to 'paused' instead of looping
+        // on this error every tick.
+        if (isAlreadyStoppedError(e)) return ok(undefined);
         return err(failed(`daytona.stop failed: ${stringifyError(e)}`));
       }
     },
 
     async resumeWorkingCopy(id: WorkingCopyId): Promise<Result<void, SandboxError>> {
-      const r = getRecord(id);
+      const r = await getRecord(id);
       if (r.isErr()) return err(r.error);
       try {
         await daytona.start(r.value.sandbox);
@@ -318,13 +448,19 @@ export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
       // Daytona requires a stopped sandbox before .archive(). The
       // sandbox.id is durable across archive — the harness stores it as
       // the ArchiveRef and feeds it back to restoreFromArchive.
-      const r = getRecord(id);
+      const r = await getRecord(id);
       if (r.isErr()) return err(r.error);
       try {
-        await daytona.stop(r.value.sandbox);
+        try {
+          await daytona.stop(r.value.sandbox);
+        } catch (e) {
+          // Already stopped (vendor auto-stop won the race). Continue to
+          // archive — that's the actual goal of this call.
+          if (!isAlreadyStoppedError(e)) throw e;
+        }
         await r.value.sandbox.archive();
         const ref = brandArchiveRef(r.value.sandbox.id);
-        copies.delete(id); // local WC id is dead; restore allocates a fresh one.
+        unregisterCopy(id, 'archiveWorkingCopy');
         return ok(ref);
       } catch (e) {
         return err(failed(`archiveWorkingCopy failed: ${stringifyError(e)}`));
@@ -340,7 +476,7 @@ export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
         await daytona.start(sandbox);
         await sandbox.waitUntilStarted(60);
         const idValue = brandWorkingCopyId(newId());
-        copies.set(idValue, {
+        registerCopy(idValue, {
           sandbox,
           // Restored WCs lose the original branch label; the harness's
           // session row carries it independently.
@@ -357,11 +493,13 @@ export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
       id: WorkingCopyId,
       input: ReadInput,
     ): Promise<Result<ReadOutput, SandboxError>> {
-      const r = getRecord(id);
+      const r = await getRecord(id);
       if (r.isErr()) return err(r.error);
+      const started = await ensureStarted(r.value);
+      if (started.isErr()) return err(started.error);
       const abs = resolveInside(input.path);
       try {
-        const buffer = await r.value.sandbox.fs.downloadFile(abs);
+        const buffer = await started.value.sandbox.fs.downloadFile(abs);
         const full = buffer.toString('utf8');
         const lines = full.split('\n');
         const start = input.offset ?? 0;
@@ -382,16 +520,18 @@ export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
       id: WorkingCopyId,
       input: WriteInput,
     ): Promise<Result<WriteOutput, SandboxError>> {
-      const r = getRecord(id);
+      const r = await getRecord(id);
       if (r.isErr()) return err(r.error);
+      const started = await ensureStarted(r.value);
+      if (started.isErr()) return err(started.error);
       const abs = resolveInside(input.path);
       const dir = abs.slice(0, abs.lastIndexOf('/'));
       try {
         if (dir.length > 0 && dir !== WORK_DIR) {
-          await r.value.sandbox.fs.createFolder(dir, '755').catch(() => undefined);
+          await started.value.sandbox.fs.createFolder(dir, '755').catch(() => undefined);
         }
         const buf = Buffer.from(input.content, 'utf8');
-        await r.value.sandbox.fs.uploadFile(buf, abs);
+        await started.value.sandbox.fs.uploadFile(buf, abs);
         return ok({ path: input.path, bytesWritten: buf.byteLength });
       } catch (e) {
         return err(failed(`uploadFile failed: ${stringifyError(e)}`));
@@ -402,11 +542,13 @@ export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
       id: WorkingCopyId,
       input: EditInput,
     ): Promise<Result<EditOutput, SandboxError>> {
-      const r = getRecord(id);
+      const r = await getRecord(id);
       if (r.isErr()) return err(r.error);
+      const started = await ensureStarted(r.value);
+      if (started.isErr()) return err(started.error);
       const abs = resolveInside(input.path);
       try {
-        const buffer = await r.value.sandbox.fs.downloadFile(abs);
+        const buffer = await started.value.sandbox.fs.downloadFile(abs);
         const before = buffer.toString('utf8');
         if (!before.includes(input.oldString)) {
           return err(failed('no match for oldString'));
@@ -419,7 +561,7 @@ export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
           input.replaceAll === true
             ? before.split(input.oldString).join(input.newString)
             : before.replace(input.oldString, input.newString);
-        await r.value.sandbox.fs.uploadFile(Buffer.from(after, 'utf8'), abs);
+        await started.value.sandbox.fs.uploadFile(Buffer.from(after, 'utf8'), abs);
         return ok({ path: input.path, occurrencesReplaced: occurrences });
       } catch (e) {
         return err(failed(`editFile failed: ${stringifyError(e)}`));
@@ -430,14 +572,16 @@ export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
       id: WorkingCopyId,
       input: GlobInput,
     ): Promise<Result<GlobOutput, SandboxError>> {
-      const r = getRecord(id);
+      const r = await getRecord(id);
       if (r.isErr()) return err(r.error);
+      const started = await ensureStarted(r.value);
+      if (started.isErr()) return err(started.error);
       const cwd =
         input.cwd !== undefined && input.cwd.length > 0 ? `${WORK_DIR}/${input.cwd}` : WORK_DIR;
       // `find -name <pattern>` understands shell glob metachars (*, ?, [..]).
       const escaped = shellQuote(input.pattern);
       try {
-        const out = await r.value.sandbox.process.executeCommand(
+        const out = await started.value.sandbox.process.executeCommand(
           `find . -type f -name ${escaped}`,
           cwd,
         );
@@ -458,9 +602,11 @@ export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
       input: ExecInput,
       signal: AbortSignal,
     ): Promise<Result<ExecOutput, SandboxError>> {
-      const r = getRecord(id);
+      const r = await getRecord(id);
       if (r.isErr()) return err(r.error);
-      return execInside(r.value, input, signal);
+      const started = await ensureStarted(r.value);
+      if (started.isErr()) return err(started.error);
+      return execInside(started.value, input, signal);
     },
 
     async fetchHttp(
@@ -468,8 +614,10 @@ export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
       input: FetchInput,
       signal: AbortSignal,
     ): Promise<Result<FetchOutput, SandboxError>> {
-      const r = getRecord(id);
+      const r = await getRecord(id);
       if (r.isErr()) return err(r.error);
+      const started = await ensureStarted(r.value);
+      if (started.isErr()) return err(started.error);
       const method = input.method ?? 'GET';
       const headerArgs = Object.entries(input.headers ?? {})
         .map(([k, v]) => `-H ${shellQuote(`${k}: ${v}`)}`)
@@ -478,7 +626,7 @@ export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
       // -s silent, -i include headers in body output, -X method, --max-time
       // for hard timeout, -L follow redirects.
       const cmd = `curl -s -i -L -X ${method} --max-time 30 ${headerArgs} ${bodyArg} ${shellQuote(input.url)}`;
-      const exec = await execInside(r.value, { command: cmd }, signal);
+      const exec = await execInside(started.value, { command: cmd }, signal);
       if (exec.isErr()) return err(exec.error);
       // curl exits non-zero on transport errors / missing tool; surface that
       // instead of returning a fake `status: 0` that violates the contract.
@@ -511,6 +659,11 @@ export function createDaytonaSandbox(config: DaytonaSandboxConfig): Sandbox {
         return ok({ ok: false, reason: stringifyError(e) });
       }
     },
+    __testHooks: {
+      dropCache(): void {
+        copies.clear();
+      },
+    },
   };
 }
 
@@ -528,15 +681,65 @@ function shellQuote(s: string): string {
   return `'${s.replaceAll("'", `'\\''`)}'`;
 }
 
+function readProp(e: unknown, key: string): unknown {
+  if (typeof e !== 'object' || e === null) return undefined;
+  if (!(key in e)) return undefined;
+  return Reflect.get(e, key);
+}
+
+// Daytona returns a structured error when a state-transition is a no-op
+// because the sandbox is already in (or past) the target state. The most
+// common case is calling stop() on a sandbox that the vendor-side
+// auto-stop timer already stopped — message is "Sandbox is not started".
+// Match on the message substring; the SDK doesn't expose a stable error
+// code we can switch on. Exported for testing.
+export function isAlreadyStoppedError(e: unknown): boolean {
+  // `stringifyError` can return undefined for `JSON.stringify(undefined)`
+  // even though its signature claims `: string`. Coerce defensively here
+  // since this helper is invoked from catch blocks that may receive any
+  // value.
+  const raw = stringifyError(e);
+  const msg = (typeof raw === 'string' ? raw : '').toLowerCase();
+  return msg.includes('sandbox is not started') || msg.includes('already stopped');
+}
+
 function stringifyError(e: unknown): string {
-  if (e instanceof AggregateError) {
-    const inner = e.errors.map((x) => stringifyError(x)).join(' | ');
-    return `${e.message}: [${inner}]`;
+  // Duck-type AggregateError instead of instanceof — axios and other
+  // libraries construct AggregateErrors in their own realm/bundle, so
+  // `instanceof AggregateError` against the gateway's global is false
+  // and we lose the inner-error array (which is the only useful part).
+  const errorsProp = readProp(e, 'errors');
+  if (Array.isArray(errorsProp)) {
+    const inner: unknown[] = errorsProp;
+    const innerStr = inner.map((x) => stringifyError(x)).join(' | ');
+    const message = readProp(e, 'message');
+    const messageStr = typeof message === 'string' && message.length > 0 ? message : 'AggregateError';
+    return `${messageStr} [${innerStr}]`;
   }
   if (e instanceof Error) {
-    const cause: unknown = 'cause' in e ? e.cause : undefined;
-    const causeStr = cause !== undefined ? ` (cause: ${stringifyError(cause)})` : '';
-    return `${e.message}${causeStr}`;
+    const causeStr = e.cause !== undefined ? ` (cause: ${stringifyError(e.cause)})` : '';
+    // Axios shapes most failures as `{ message, code, response: { status, data } }`.
+    // Surface code/status when present — they're the diagnostic signal.
+    const extras: string[] = [];
+    const code = readProp(e, 'code');
+    if (typeof code === 'string') extras.push(`code=${code}`);
+    const response = readProp(e, 'response');
+    if (typeof response === 'object' && response !== null) {
+      const status = readProp(response, 'status');
+      if (typeof status === 'string' || typeof status === 'number') {
+        extras.push(`status=${String(status)}`);
+      }
+      const data = readProp(response, 'data');
+      if (data !== undefined) {
+        try {
+          extras.push(`data=${JSON.stringify(data).slice(0, 200)}`);
+        } catch {
+          /* unserializable response.data — drop it */
+        }
+      }
+    }
+    const extrasStr = extras.length > 0 ? ` (${extras.join(' ')})` : '';
+    return `${e.name}: ${e.message}${extrasStr}${causeStr}`;
   }
   if (typeof e === 'string') return e;
   try {
