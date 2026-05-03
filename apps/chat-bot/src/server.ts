@@ -27,6 +27,7 @@ import { sessionId as brandSessionId } from '@zuno/shared';
 import { loadEnv } from './env.js';
 import { GatewayClient } from './gateway-client.js';
 import { createInMemoryStateAdapter } from './state-adapter.js';
+import { stripLeadingMentions } from './strip-mentions.js';
 
 const env = loadEnv();
 
@@ -62,7 +63,7 @@ const chat = new Chat({
 // Inbound: first @-mention in a channel = new run.
 chat.onNewMention(async (thread, message) => {
   if (message.author.isMe) return; // never act on the bot's own messages
-  await startFreshRun(thread, message.text);
+  await startFreshRun(thread, stripLeadingMentions(message.text));
 });
 
 // Inbound: reply in an already-mapped thread.
@@ -76,7 +77,7 @@ chat.onNewMention(async (thread, message) => {
 //     bot to do something.
 chat.onSubscribedMessage(async (thread, message) => {
   if (message.author.isMe) return;
-  const promptText = message.text.trim();
+  const promptText = stripLeadingMentions(message.text);
   if (promptText.length === 0) return;
 
   const lookup = await storage.getSessionForThread('slack', thread.id);
@@ -237,9 +238,6 @@ async function threadPostToSlack(thread: ThreadLike, post: ThreadPost): Promise<
       return;
     case 'run_failed':
       await thread.post(`❌ ${post.userMessage}`);
-      return;
-    case 'run_completed':
-      await thread.post('✅ run completed');
       return;
   }
 }

@@ -47,7 +47,6 @@ export const RUN_FAILED_USER_MESSAGE: Readonly<Record<FailureReason, string>> = 
  */
 export type ThreadPost =
   | { readonly kind: 'text'; readonly text: string }
-  | { readonly kind: 'run_completed' }
   | {
       readonly kind: 'plan_card';
       readonly planPath: string;
