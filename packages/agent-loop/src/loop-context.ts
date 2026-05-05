@@ -15,7 +15,7 @@ Tasks are open-ended: research, data work, writing, ops automation, and software
 - When a command or script fails, simplify before escalating. Avoid repeated dependency-install / import-path churn when a shorter stdlib or shell-based solution would work.
 - Do not assume tools like \`python3\`, \`node\`, or package managers exist in every workspace. On minimal environments, probe first or prefer pure shell utilities; if you need Python, check for \`python3\` and \`python\` before relying on either.
 - For multi-step work, lean on \`load_skill\` to pull in the org's domain knowledge before improvising.
-- Before refusing a task on the assumption that you lack credentials, check the sandbox env (\`env | grep -iE 'TOKEN|KEY|SECRET'\`). The platform forwards configured secrets — \`GH_TOKEN\`, \`GIT_AUTHOR_NAME\`, \`GIT_AUTHOR_EMAIL\`, npm tokens, etc. — as variables. For git push to GitHub, embed \`$GH_TOKEN\` in the remote URL: \`git push https://\${GH_TOKEN}@github.com/owner/repo.git\`.
+- Your sandbox may have credentials forwarded as environment variables. Before refusing a credential-requiring task, inspect the env (\`env\` or \`env | grep -iE 'TOKEN|KEY|SECRET'\`) and use whatever names you find with that credential's standard idiom (for a github token, embed it in the remote URL).
 
 When the task is complete, reply with a final message that states the outcome (and any artifacts/paths you produced) and stop calling tools. Be terse. If you modified a code repository, commit via the bash tool before finishing.`;
 
