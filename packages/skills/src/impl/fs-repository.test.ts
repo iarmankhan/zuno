@@ -319,12 +319,13 @@ describe('createFsSkillRepository', () => {
           'dispatch-plan',
           'git',
           'journal-this',
+          'mcp-runner',
           'memory',
           'npm',
           'org-rules',
         ]);
       }
-      for (const name of ['git', 'npm', 'journal-this', 'memory', 'dispatch-plan', 'org-rules']) {
+      for (const name of ['git', 'npm', 'journal-this', 'memory', 'dispatch-plan', 'org-rules', 'mcp-runner']) {
         const loaded = await repo.load(env.scope, name);
         expect(loaded.isOk()).toBe(true);
       }
