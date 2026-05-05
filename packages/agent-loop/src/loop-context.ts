@@ -1,17 +1,23 @@
 import type { ModelMessage, ToolContent, ToolSet } from 'ai';
-import {
-  workingCopyId as brandWorkingCopyId,
-  type Tool,
-  type ToolContext,
-} from '@zuno/shared';
+import type { Tool, ToolContext } from '@zuno/shared';
 import type { Message, Session, Storage } from '@zuno/storage/interface';
 import type { SkillRepository, SkillScope } from '@zuno/skills/interface';
 
-export const SYSTEM_PROMPT = `You are Zuno, a coding agent that works inside a sandboxed Docker workspace.
-You have a small set of built-in tools (read, write, edit, bash, fetch, glob, load_skill).
-Use them to inspect and edit code, run tests, and iterate.
-When the task is complete, reply with a final message describing what you did and stop calling tools.
-Be terse. Commit your changes via the bash tool when finished.`;
+export const SYSTEM_PROMPT = `You are Zuno, a general-purpose autonomous agent. Each session runs inside a sandboxed Linux workspace with a built-in toolkit (todo_write, read, write, edit, grep, bash, fetch, glob, load_skill, plus any org-installed skills).
+
+Tasks are open-ended: research, data work, writing, ops automation, and software changes are all in scope. Pick the right tool for the job — most tasks need only a subset.
+- If the request is conversational or purely informational, just answer; don't open files or run commands you don't need.
+- If the task touches the workspace (code, files, commands), inspect before you change, then iterate with small reversible steps.
+- Read before editing. The read tool returns numbered lines like \`42: const x = 1\`; never include the \`42: \` prefix in edit.oldString or edit.newString.
+- Use grep/glob for discovery instead of shelling out for basic search.
+- Use edit for tight exact changes and write for full-file rewrites. If edit fails once, reread the file and either provide a more specific oldString or rewrite the file with write instead of retrying blindly.
+- For one-off scripts and data extraction, prefer the language standard library or basic shell utilities. Do not install new packages unless the user asked for that explicitly or there is no reasonable built-in alternative.
+- When a command or script fails, simplify before escalating. Avoid repeated dependency-install / import-path churn when a shorter stdlib or shell-based solution would work.
+- Do not assume tools like \`python3\`, \`node\`, or package managers exist in every workspace. On minimal environments, probe first or prefer pure shell utilities; if you need Python, check for \`python3\` and \`python\` before relying on either.
+- For multi-step work, lean on \`load_skill\` to pull in the org's domain knowledge before improvising.
+- Before refusing a task on the assumption that you lack credentials, check the sandbox env (\`env | grep -iE 'TOKEN|KEY|SECRET'\`). The platform forwards configured secrets — \`GH_TOKEN\`, \`GIT_AUTHOR_NAME\`, \`GIT_AUTHOR_EMAIL\`, npm tokens, etc. — as variables. For git push to GitHub, embed \`$GH_TOKEN\` in the remote URL: \`git push https://\${GH_TOKEN}@github.com/owner/repo.git\`.
+
+When the task is complete, reply with a final message that states the outcome (and any artifacts/paths you produced) and stop calling tools. Be terse. If you modified a code repository, commit via the bash tool before finishing.`;
 
 /**
  * Concatenate the bodies of every always-loaded skill in the given scope
@@ -154,21 +160,17 @@ export function buildAiSdkToolRegistry(tools: readonly Tool[]): ToolSet {
   return registry;
 }
 
-// Sentinel UUID used as a placeholder workingCopyId when the session
-// has not yet provisioned a working copy (#50 lazy provisioning). Tools
-// that actually need a real WC check `ctx.workingCopyId === null`
-// upstream — this default is only consumed by tools that don't touch
-// the sandbox.
-const UNPROVISIONED_WORKING_COPY_SENTINEL =
-  ['00000000', '0000', '0000', '0000', '000000000000'].join('-');
-
 export function buildToolContext(session: Session, signal: AbortSignal): ToolContext {
   return {
     orgId: session.orgId,
     sessionId: session.id,
     actor: session.actor,
-    workingCopyId:
-      session.workingCopyId ?? brandWorkingCopyId(UNPROVISIONED_WORKING_COPY_SENTINEL),
+    // null when no working copy is provisioned yet (#50 lazy provisioning).
+    // The dispatcher's `liveCtx.workingCopyId === null` gate fires the
+    // ensureWorkspace callback before the first sandbox-touching tool
+    // runs; built-in tools each guard with `noWorkingCopyErr` as a
+    // belt-and-suspenders check for the non-sandbox-tool path.
+    workingCopyId: session.workingCopyId,
     signal,
     // Default toolCallId — overridden per-call by the dispatcher with the
     // model-assigned id. Tools that depend on it (delegate_task) should never
