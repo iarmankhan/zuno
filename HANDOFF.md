@@ -2,21 +2,23 @@
 
 **Purpose:** This document gets a fresh AI session up to speed on the Zuno project quickly. Read this first; it links to everything else and codifies the conventions a new session needs to follow.
 
-**Last updated:** 2026-04-25 (post-tech-spec grill, plugin surface trimmed to four).
+**Last updated:** 2026-05-09 (v1 release-candidate reached; awaiting production soak before next feature lap).
 
 ---
 
 ## TL;DR
 
-**What Zuno is:** Open-source (MIT), team-grade coding agent platform. Multi-tenant B2B SaaS with self-hostable mode. One agent per customer org, multiple users, persistent two-layer memory, sub-agents, hours-long tasks, Slack/Web/CLI surfaces. Replaces a previous internal attempt that became unmaintainable from accumulated hardcoded integrations.
+**What Zuno is:** Open-source (MIT), team-grade **general-purpose agent platform**. Multi-tenant B2B SaaS with self-hostable mode. One agent per customer org, multiple users, persistent two-layer memory, sub-agents, hours-long tasks, Slack/Web/CLI surfaces. Coding is *one* workload the harness happens to do well — research, ops automation, data work, and writing are all in scope. Replaces a previous internal attempt that became unmaintainable from accumulated hardcoded integrations.
 
 **State right now:**
+- **v1 release-candidate reached.** Slack agent on `claude-sonnet-4-5` (anthropic-vertex), real-task eval suite 7/7 green at the new model, eval corpus expanded to 19 fixture + 7 real + 1 opt-in. Manual Slack smoke + 2-week production soak are the only things between RC and v1 ship.
 - All major architecture decisions made (17 of them, listed below).
-- PRD written at `./PRD.md`.
-- Tech spec drafted at `./TECH_SPEC.md` (v0.1, post-grill).
+- PRD at `./PRD.md`. Tech spec at `./TECH_SPEC.md` (v0.1, post-grill).
 - Plugin surface trimmed from "seven primitives" to **four plugin interfaces** + two concrete modules — see *Engineering quality bar* below.
-- M1 scaffolding is the active deliverable.
-- No application code yet; only docs + workspace tooling once scaffolding lands.
+- The main platform slices are implemented: storage/workspaces, agent loop, auth, memory layers (1 + 2a shipped; 2b is M3), Slack via Vercel Chat SDK, delegate_task, provider factories, Daytona sandbox adapter (with idempotent vendor-auto-stop handling), eval runner with multi-model judge panel, credential passthrough, and the `mcp-runner` skill (architecture decision 14).
+- Web v1 readiness contract documented at `docs/web-v1-readiness.md` — the API surface is stable enough for the web team to start building against.
+- Production-feedback-loop architecture parked at `docs/feedback-loop-design.md`; pickup gated on ~2-week soak so there's data to label.
+- The active bottleneck is **production usage signal**, not missing scaffolding. The flywheel needs real conversations before its next slice (signal infra) makes sense.
 - Working directory: `/Users/arman/Development/somethings/zuno`.
 
 **Who Arman is:** Engineer at Somethings (healthcare). Somethings is the launch customer but the platform is org-agnostic. Arman's coding standards are strict (no `any`/`as`, full TS strict mode, production-grade always). His previous similar attempt failed from harness bloat — preventing that recurrence is a primary design driver.
@@ -170,14 +172,20 @@ These were considered, then rejected with reasons. If a fresh session is tempted
 
 ## What's next
 
-**Immediate next deliverable: M1 scaffolding.** Tech spec (`TECH_SPEC.md`) is drafted; PRD/HANDOFF/spec are consistent on the 4-plugin shape. M1 scaffolding lays down:
-- Workspace root: `package.json`, `pnpm-workspace.yaml`, `turbo.json`, `tsconfig.base.json`.
-- ESLint flat config with `@vercel/style-guide` + `typescript-eslint/strict-type-checked` + `eslint-plugin-boundaries` + custom `@zuno/boundary-rules` plugin (incl. `no-cross-plugin-impl-import` and `only-memory-plugin-registers-tools`).
-- LOC budget script (`tools/loc-budget.ts`) wired into CI.
-- GitHub Actions CI workflow: typecheck → lint → loc-budget → test.
-- Empty-but-typed package directories per the spec's M1 file tree (with `@zuno/event-stream` and `@zuno/model-provider` removed).
-- `infra/docker-compose.yml` for Postgres + Langfuse local dev.
-- `LICENSE` (MIT), `README.md`, `CONTRIBUTING.md`, `ARCHITECTURE.md`.
+**Immediate next deliverable: production soak + signal infra.** v1 RC is functionally there. The 2-week soak phase is intentional — adding features before real usage data exists is the trap that killed Kai. After ~2 weeks of dogfooding, the highest-leverage work is the production-feedback-loop slice (signal → triage → promote-to-eval) parked at `docs/feedback-loop-design.md`. That's the flywheel that turns shipped agent into improving agent.
+
+**Candidate work after the soak**, in rough priority order (not committed to any of these — usage signal should drive selection):
+1. **Production-feedback-loop infra** — `agent.run.feedback` event kind, Slack reaction listener, `tools/list-feedback.ts`, `tools/promote-to-eval.ts`. ~3-5 days. See `docs/feedback-loop-design.md`.
+2. **Web v1 build** — actual UI on top of the contract documented at `docs/web-v1-readiness.md`. Run timeline + plan view + drafts review. 2-4 weeks. Unblocks Layer 2b memory's admin review surface.
+3. **Approval flows** (architecture decision 13, originally M3) — for destructive operations against real customer systems.
+4. **Schedule UI** — plumbing exists; the surface area to author/manage scheduled tasks is missing. Maps to a flagship PRD story.
+5. **Bake mcporter into `SANDBOX_BASE_IMAGE`** — eliminates `npx` cold-start cost when the `mcp-runner` skill is invoked.
+
+**Don't pick up without explicit reason:**
+- New harness primitives (the 500-LOC budget on `loop.ts` is intentional; new capabilities land as skills).
+- Memory layers 2c/2d (M4+).
+- Inspect AI / SWE-bench-Lite (M3 per `docs/evals.md`).
+- Cost enforcement (architecture decision 17 keeps it at v2; tracking via Langfuse is sufficient for v1).
 
 Locked decisions from the post-spec grill (don't relitigate):
 - **Worker mode for M1: container** (long-running Node process polls `tasks`). Serverless-portable design preserved; serverless deployment deferred to M2 if a customer needs it.
@@ -185,17 +193,56 @@ Locked decisions from the post-spec grill (don't relitigate):
 - **MemoryProvider is the only plugin allowed to register tools** (the `memory` tool). Custom ESLint rule `only-memory-plugin-registers-tools` enforces.
 - **Better Auth `sso` plugin is OIDC-only.** SAML/SCIM customers federate via Authentik or Zitadel.
 - **`dispatch-plan` skill is M2, not M1.** M1 ships with `git`, `npm`, `journal-this`, `memory` only — sub-agents land in M2.
+- **Harbor is parked.** The bridge integration at `tools/harbor/` and `benchmarks/harbor/` is reference-only. Layer 3 SWE-bench-Lite work (M3) goes through Inspect AI, not Harbor. See `docs/evals.md` and the auto-memory `project_eval_strategy.md`.
+- **Eval scorers must not count assistant messages per turn.** AI SDK v6 emits multiple assistant messages per user turn (text+tool, then text-after-tool-result). Use post-last-user-message slicing or tool-call counts instead. See auto-memory `feedback_eval_scorer_v6_message_shape.md`.
 
 **Provider selection (separate from tech spec):**
-- Sandbox provider (Daytona vs Sprites vs self-hosted Firecracker) — gated on per-customer BAA review and self-hostability
-- Primary model provider (Anthropic direct vs Bedrock vs Vercel AI Gateway) — gated on per-customer BAA review and the open-source-self-hosters constraint
-- Both are procurement-phase decisions, not architecture. The platform supports any sandbox via the `Sandbox` plugin interface; model provider is configured via the Vercel AI SDK directly (provider package + env vars), no Zuno-defined wrapper. Choosing defaults is a separate phase.
+- Sandbox provider — Daytona is the dogfooded default; the `Sandbox` plugin interface keeps the platform portable. Per-customer BAA review still gates production for healthcare-grade customers.
+- Model provider — `claude-sonnet-4-5` via `anthropic-vertex` is the dogfooded default for v1 (was Gemini Flash; swapped after manual smoke showed Flash hedged on credential-requiring tasks). Configurable via `MODEL_PROVIDER` / `MODEL_ID` env vars.
 
-**Milestones (preview — to be fleshed out in tech spec):**
-- **M1 — Tracer bullet (3-4 weeks):** end-to-end CLI flow on one engineer's coding task. Local Docker sandbox. Single-tenant hardcoded. No memory beyond session. No sub-agents. Anthropic direct. Worker + heartbeat reaper. 4 starter skills. Langfuse instrumentation from day 1.
-- **M2 — Pilot team production (4-5 weeks):** Slack via Chat SDK. Daytona OR Sprites. GitHub App auth. Better Auth + organization plugin. Memory Layer 1 + 2a. Sub-agents with full Hermes guardrails. Web dashboard. Hours-long task support. Failure tier shipping.
-- **M3 — Multi-tenant production + governance (4-6 weeks):** RBAC, multi-org isolation, drafts review queue (Layer 2b), additional Chat adapters, audit logs, approval flows, inbound webhooks (PR-triggered), cost dashboard, BAA confirmed for all providers in path.
-- **M4 — Self-improving capabilities (research track, 6-8 weeks):** active drafts queue with curation tooling, skill fitness tracking + decay, optional episodic recall plugin, evaluation of Graphiti for evolving org facts. Gated on M3 stable usage data showing demand for self-improvement.
+**Milestones (working read):**
+- **M1 — Tracer bullet:** complete.
+- **M2 — Pilot team production:** **v1 RC reached.** Real eval suite 7/7 on Sonnet, Slack agent dogfooding, sandbox lifecycle hardened, credential passthrough wired, mcp-runner skill landed. Manual Slack smoke + 2-week production soak are the gate to declaring v1 shipped.
+- **M3 — Multi-tenant production + governance:** future work. Web app, Layer 2b memory drafts review, approval flows, multi-org Slack mapping, more chat adapters. Gate on the production feedback loop being healthy first.
+- **M4 — Self-improving capabilities:** still research-track and gated on stable M2/M3 usage.
+
+---
+
+## May 2026 activity log
+
+The work between 2026-04-30 and 2026-05-09 — what shipped during the v1 RC push. A fresh session can stop reading at "v1 RC reached" in the TL;DR and pick up here for the granular history.
+
+**Eval corpus + scorer fixes:**
+- 5 new fixture-corpus tasks: `repo-triage-and-next-steps`, `log-triage-incident-note`, `secret-credential-audit-memo`, `changelog-release-note-synthesis`, `schedule-draft-from-ad-hoc-workflow`. Drawn from real Slack dogfooding shapes; bias toward deterministic scoring with judges only where qualitative signal matters.
+- New opt-in real-network task `real-clone-and-push` gated on `EVAL_PUSH_TARGET_REPO` + `GH_TOKEN`. Credential-passthrough regression net.
+- Multi-turn-followup scorer rewritten for AI SDK v6 message shape (commit `fd64cc0`). The pre-v6 "exactly N assistant messages per turn" assertion was stale.
+- Iteration budgets bumped 8→12 on two clone-tasks where Sonnet's more thorough inspection blew the Flash-calibrated budget.
+
+**Strategic eval pivot:**
+- Harbor parked as future leaderboard-submission lane only. Internal corpus is the daily driver. Inspect AI is the documented M3 substrate. Documented at `docs/evals.md` and `benchmarks/harbor/README.md`; project memory at `project_eval_strategy.md`.
+
+**Slack chat-bot wire fixes:**
+- Empty-text `agent.message.completed` posts no longer hit the Slack API (was throwing `no_text`).
+- Leading `<@USER_ID>` mentions stripped before forwarding to the agent (was confusing the model into "user wants me to ping someone").
+- `run_completed` ThreadPost variant deleted; the final assistant message is the completion signal.
+- `CHAT_BOT_VERBOSITY=quiet|verbose` toggle added; quiet (default) shows only final assistant text + run failures.
+
+**Sandbox + harness:**
+- Daytona `pauseWorkingCopy` / `archiveWorkingCopy` are now idempotent against the vendor-side auto-stop race — fixed log spam where the janitor looped on already-stopped sandboxes.
+- Model swap to `claude-sonnet-4-5` via `anthropic-vertex`.
+- System prompt taught about credential passthrough — name-agnostic instruction to inspect env before refusing credential-requiring tasks.
+- `mcp-runner` skill landed (uses [mcporter](https://mcporter.dev) — closer to architecture-decision-14's "MCP as skill" intent than a bespoke JSON-RPC-via-curl skill).
+
+**Documentation:**
+- `docs/web-v1-readiness.md` — API contract reference for the future web team. Notes that Better Auth SSO is not actually installed yet (OIDC-only when it lands).
+- `docs/feedback-loop-design.md` — production-feedback-loop architecture parked for post-soak pickup. PHI redaction + selection-bias notes baked in.
+
+**Open follow-ups (post-v1):**
+- Judge calibration spot-check across the expanded corpus (~30 minutes of human review).
+- `judge_output_failed` panel-member parse failures observed on a few fixture-corpus runs — non-blocking, worth investigating.
+- Runner retry-on-deterministic-pass behavior — cosmetic but ~30% extra runtime on affected tasks.
+- Dynamic env-name injection at session start (cleaner than the static credential-discovery prompt).
+- Multi-turn-followup full eval rerun (was only logic-validated against captured failure transcript).
 
 ---
 
@@ -234,7 +281,7 @@ These do NOT belong in the tech spec; they belong in the provider-selection phas
 └── HANDOFF.md      ← this document
 ```
 
-After M1 scaffolding lands, the tree expands per `TECH_SPEC.md` §10. The four plugin interfaces (`Storage`, `Sandbox`, `MemoryProvider`, `SkillRepository`) live one per package under `packages/`; concrete modules (`@zuno/auth`, `@zuno/observability`, `@zuno/shared`, `@zuno/agent-loop`, `@zuno/api-gateway`, `@zuno/cli`) sit alongside.
+The repo is now well past the original three-file state. The four plugin interfaces (`Storage`, `Sandbox`, `MemoryProvider`, `SkillRepository`) live one per package under `packages/`; concrete modules (`@zuno/auth`, `@zuno/observability`, `@zuno/shared`, `@zuno/agent-loop`, `@zuno/api-gateway`, `@zuno/cli`) sit alongside, along with real eval tasks and runner tooling under `evals/` and `tools/evals/`.
 
 ---
 
