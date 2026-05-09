@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
 import type { AgentLoop } from '@zuno/agent-loop';
+import { runToTerminal } from '@zuno/agent-loop';
 import type { Sandbox } from '@zuno/sandbox/interface';
 import type { Storage, Session } from '@zuno/storage/interface';
 import type { SessionId } from '@zuno/shared';
@@ -15,6 +16,7 @@ import type {
   TaskDef,
   TaskResult,
 } from './types.js';
+import type { BootedJudgeModel } from './infra.js';
 
 export interface RunTaskInput {
   readonly task: TaskDef;
@@ -22,7 +24,7 @@ export interface RunTaskInput {
   readonly storage: Storage;
   readonly sandbox: Sandbox;
   readonly model: LanguageModelV3;
-  readonly judgeModel: LanguageModelV3;
+  readonly judgeModels: readonly BootedJudgeModel[];
   readonly tokenAdapter: ReturnType<
     typeof import('../../apps/api-gateway/src/token-adapter-factory.js').createTokenAdapter
   >;
@@ -46,12 +48,21 @@ export async function runTask(input: RunTaskInput): Promise<TaskResult> {
     userSkillsRoot: join(skillsRoot, 'user-skills'),
     repoSkillsRoot: join(skillsRoot, '.zuno/skills'),
   });
-  const agentLoop = createAgentLoop({ storage, sandbox, memory, skills, model, tokenAdapter });
+  const agentLoop = createAgentLoop({
+    storage,
+    sandbox,
+    executionSandbox: sandbox,
+    workspaceController: sandbox,
+    memory,
+    skills,
+    model,
+    tokenAdapter,
+  });
 
   const sessionR = await storage.createSession({
     orgId: DEV_ORG_ID,
     actor: { kind: 'user', userId: DEV_USER_ID },
-    iterationBudget: config.perTaskIterationBudget,
+    iterationBudget: task.iterationBudgetOverride ?? config.perTaskIterationBudget,
   });
   if (!sessionR.isOk()) {
     return errResult(input, start, 0, 0, 0, `createSession: ${JSON.stringify(sessionR.error)}`);
@@ -85,6 +96,7 @@ export async function runTask(input: RunTaskInput): Promise<TaskResult> {
   }
   const wcId = wcR.value.workingCopyId;
   const wcRowR = await storage.createWorkingCopy({
+    id: wcR.value.workingCopyId,
     workspaceId: upsertR.value.id,
     sessionId: sid,
     sandboxRef: wcR.value.sandboxRef,
@@ -93,7 +105,7 @@ export async function runTask(input: RunTaskInput): Promise<TaskResult> {
   if (!wcRowR.isOk()) {
     return errResult(input, start, 0, 0, 0, `storage.createWorkingCopy: ${JSON.stringify(wcRowR.error)}`);
   }
-  await storage.setSessionWorkspace(sid, upsertR.value.id, wcRowR.value.id);
+  await storage.setSessionWorkspace(sid, upsertR.value.id, wcR.value.workingCopyId);
 
   let scorerStdout = '';
   try {
@@ -107,7 +119,7 @@ export async function runTask(input: RunTaskInput): Promise<TaskResult> {
     const setupErr = await runSetup(sandbox, wcId, task.setupScript);
     if (setupErr !== null) return errResult(input, start, 0, 0, 0, setupErr);
 
-    const turnTimeoutAt = start + config.perTaskTimeoutMs;
+    const turnTimeoutAt = start + (task.timeoutMsOverride ?? config.perTaskTimeoutMs);
 
     // Initial prompt — append + drive turns until terminal.
     const seedR = await storage.appendMessage({
@@ -152,12 +164,17 @@ export async function runTask(input: RunTaskInput): Promise<TaskResult> {
     const costUsd =
       (tokensIn * config.costPerMTokensIn + tokensOut * config.costPerMTokensOut) / 1_000_000;
 
-    // Upload events + transcript + tool-calls into the sandbox so score.sh
-    // can inspect them under /workspace/.zuno-eval/. (Same data shape as
-    // the artifacts dir.)
-    await uploadInspectionArtifacts(storage, sandbox, wcId, sid);
-
-    const scored = await runScorer(sandbox, wcId, task.scoreScript);
+    const scored =
+      endReason === 'completed'
+        ? await scoreCompletedRun(storage, sandbox, wcId, sid, task.scoreScript)
+        : {
+            score: {
+              pass: false,
+              score: 0,
+              notes: `run ended before scoring: ${endReason}`,
+            },
+            stdout: '',
+          };
     scorerStdout = scored.stdout;
 
     let iterationsUsed = 0;
@@ -170,8 +187,7 @@ export async function runTask(input: RunTaskInput): Promise<TaskResult> {
         task,
         sessionId: sid,
         storage,
-        judgeModel: input.judgeModel,
-        config,
+        judges: input.judgeModels,
       });
     }
 
@@ -202,11 +218,27 @@ export async function runTask(input: RunTaskInput): Promise<TaskResult> {
       endReason,
       skipped: false,
       skipReason: null,
+      attemptsUsed: 1,
+      retryReasons: [],
       artifactDir,
     };
   } finally {
     await sandbox.destroyWorkingCopy(wcId).catch(() => undefined);
   }
+}
+
+async function scoreCompletedRun(
+  storage: Storage,
+  sandbox: Sandbox,
+  wcId: import('@zuno/shared').WorkingCopyId,
+  sid: SessionId,
+  scoreScript: string,
+): Promise<ScoredOutcome> {
+  // Upload events + transcript + tool-calls into the sandbox so score.sh
+  // can inspect them under /workspace/.zuno-eval/. (Same data shape as
+  // the artifacts dir.)
+  await uploadInspectionArtifacts(storage, sandbox, wcId, sid);
+  return runScorer(sandbox, wcId, scoreScript);
 }
 
 async function runSetup(
@@ -353,23 +385,23 @@ async function driveUntilTerminal(
   sid: SessionId,
   turnTimeoutAt: number,
 ): Promise<string> {
-  while (true) {
-    if (Date.now() > turnTimeoutAt) {
+  let r;
+  try {
+    r = await runToTerminal(agentLoop, sid, { deadlineAtMs: turnTimeoutAt });
+  } catch (e) {
+    return `runTurn threw: ${e instanceof Error ? `${e.name}: ${e.message}` : String(e)}`;
+  }
+  if (!r.isOk()) {
+    if (r.error.kind === 'deadline_exceeded') {
       await storage.updateSessionState(sid, { kind: 'failed', reason: 'eval_task_timeout' });
       return 'eval_task_timeout';
     }
-    const turn = await agentLoop.runTurn({ sessionId: sid });
-    if (!turn.isOk()) {
-      return `runTurn err: ${JSON.stringify(turn.error)}`;
-    }
-    const outcome = turn.value.outcome;
-    if (outcome.kind === 'done') return 'completed';
-    if (outcome.kind === 'failed') return outcome.reason;
-    if (outcome.kind === 'split' || outcome.kind === 'waiting') {
-      return `unsupported_outcome:${outcome.kind}`;
-    }
-    // 'continue' — loop.
+    return `runTurn err: ${JSON.stringify(r.error)}`;
   }
+  const outcome = r.value.outcome;
+  if (outcome.kind === 'done') return 'completed';
+  if (outcome.kind === 'failed') return outcome.reason;
+  return `unsupported_outcome:${outcome.kind}`;
 }
 
 function errResult(
@@ -392,6 +424,8 @@ function errResult(
     endReason: reason,
     skipped: false,
     skipReason: null,
+    attemptsUsed: 1,
+    retryReasons: [],
     artifactDir: null,
   };
 }

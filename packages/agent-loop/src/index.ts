@@ -7,6 +7,12 @@ export {
   type TurnError,
   type TurnOutcome,
 } from './loop.js';
+export {
+  runToTerminal,
+  type RunToTerminalOptions,
+  type RunToTerminalResult,
+  type RunToTerminalError,
+} from './run.js';
 export type { AgentLoopDeps } from './deps.js';
 export { classifyModelError, type ModelError } from './classifier.js';
 export { retryWithBackoff, type RetryOptions } from './retry.js';

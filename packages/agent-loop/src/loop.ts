@@ -8,10 +8,10 @@ import {
 } from '@zuno/shared';
 
 const SERVICE_ACCOUNT_USER_SENTINEL = brandUserId('00000000-0000-0000-0000-000000000000');
-import type { AgentLoopDeps } from './deps.js';
+import { type AgentLoopDeps } from './deps.js';
 import { Budget, type BudgetState } from './budget.js';
 import { compactIfNeeded, splitSession } from './compaction.js';
-import { createBuiltinTools } from './built-in-tools.js';
+import { composeTools } from './compose-tools.js';
 import { extractDelegatedTaskIds } from './delegate-task.js';
 import { notifyParentOfChildTerminal, resumeFromChildren } from './loop-resume.js';
 import { callModel } from './model.js';
@@ -26,6 +26,9 @@ import {
 import { dispatchAndPersistToolCalls } from './loop-dispatch.js';
 import { buildAssistantParts, type PendingToolCall } from './message-parts.js';
 import { ensureWorkspaceReady } from './provision.js';
+
+const TURN_MAX_OUTPUT_TOKENS = 4096;
+const MAX_EMPTY_MODEL_ATTEMPTS = 3;
 import { classifyStreamError, forceDestroyOnFailure, markFailed } from './stream-error.js';
 
 export interface RunTurnInput {
@@ -161,7 +164,7 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
       };
       const alwaysLoadedBlock = await loadAlwaysLoadedSkillsBlock(deps.skills, skillScope);
       const baseSystemMessages: { readonly role: 'system'; readonly content: string }[] = [
-        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'system', content: deps.systemPrompt ?? SYSTEM_PROMPT },
       ];
       if (alwaysLoadedBlock.length > 0) {
         baseSystemMessages.push({ role: 'system', content: alwaysLoadedBlock });
@@ -191,51 +194,99 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
           ]
         : [...baseSystemMessages, ...messages];
 
-      const builtinTools = createBuiltinTools(deps.sandbox, deps.skills, deps.storage);
-      const memoryTools = deps.memory.toolDefinitions();
-      const tools = [...builtinTools, ...memoryTools];
+      const tools = composeTools(deps);
       const toolRegistry = buildAiSdkToolRegistry(tools);
       const toolCtx = buildToolContext(session, ac.signal);
 
-      let modelResult;
-      try {
-        modelResult = await callModel(deps.model, systemMessages, toolRegistry, { signal: ac.signal });
-      } catch (e) {
-        const detail = e instanceof Error ? e.message : String(e);
-        const reason = classifyStreamError(detail);
-        await markFailed(deps, input.sessionId, reason, `model call failed: ${detail}`);
-        return ok({ outcome: { kind: 'failed', reason }, budget: budget.snapshot() });
-      }
-
       let accumulatedText = '';
-      const pendingToolCalls: PendingToolCall[] = [];
-      try {
-        for await (const part of modelResult.fullStream) {
-          if (part.type === 'text-delta') {
-            accumulatedText += part.text;
-          } else if (part.type === 'tool-call') {
-            pendingToolCalls.push({
-              toolCallId: part.toolCallId,
-              toolName: part.toolName,
-              args: part.input,
-            });
-          } else if (part.type === 'error') {
-            const detail = part.error instanceof Error ? part.error.message : String(part.error);
-            const reason = classifyStreamError(detail);
-            await markFailed(deps, input.sessionId, reason, `stream error: ${detail}`);
-            return ok({ outcome: { kind: 'failed', reason }, budget: budget.snapshot() });
-          }
+      let pendingToolCalls: PendingToolCall[] = [];
+      let tokensIn = 0;
+      let tokensOut = 0;
+      for (let emptyAttempt = 0; emptyAttempt < MAX_EMPTY_MODEL_ATTEMPTS; emptyAttempt += 1) {
+        const attemptMessages =
+          emptyAttempt === 0
+            ? systemMessages
+            : [
+                ...baseSystemMessages,
+                {
+                  role: 'system' as const,
+                  content:
+                    'Your previous reply was empty. On this turn, either answer directly with text or call the tool you need. Do not return an empty response.',
+                },
+                ...messages,
+              ];
+
+        let modelResult;
+        try {
+          modelResult = await callModel(deps.model, attemptMessages, toolRegistry, {
+            signal: ac.signal,
+            maxTokens: TURN_MAX_OUTPUT_TOKENS,
+          });
+        } catch (e) {
+          const detail = e instanceof Error ? e.message : String(e);
+          const reason = classifyStreamError(detail);
+          await markFailed(deps, input.sessionId, reason, `model call failed: ${detail}`);
+          return ok({ outcome: { kind: 'failed', reason }, budget: budget.snapshot() });
         }
-      } catch (e) {
-        const detail = e instanceof Error ? e.message : String(e);
-        const reason = classifyStreamError(detail);
-        await markFailed(deps, input.sessionId, reason, `stream consume failed: ${detail}`);
-        return ok({ outcome: { kind: 'failed', reason }, budget: budget.snapshot() });
+
+        accumulatedText = '';
+        pendingToolCalls = [];
+        try {
+          for await (const part of modelResult.fullStream) {
+            if (part.type === 'text-delta') {
+              accumulatedText += part.text;
+            } else if (part.type === 'tool-call') {
+              pendingToolCalls.push({
+                toolCallId: part.toolCallId,
+                toolName: part.toolName,
+                args: part.input,
+              });
+            } else if (part.type === 'error') {
+              const detail = part.error instanceof Error ? part.error.message : String(part.error);
+              const reason = classifyStreamError(detail);
+              await markFailed(deps, input.sessionId, reason, `stream error: ${detail}`);
+              return ok({ outcome: { kind: 'failed', reason }, budget: budget.snapshot() });
+            }
+          }
+        } catch (e) {
+          const detail = e instanceof Error ? e.message : String(e);
+          const reason = classifyStreamError(detail);
+          await markFailed(deps, input.sessionId, reason, `stream consume failed: ${detail}`);
+          return ok({ outcome: { kind: 'failed', reason }, budget: budget.snapshot() });
+        }
+
+        const usage = await modelResult.usage;
+        tokensIn += usage.inputTokens ?? 0;
+        tokensOut += usage.outputTokens ?? 0;
+
+        if (pendingToolCalls.length > 0 || accumulatedText.trim().length > 0) break;
+
+        if (emptyAttempt < MAX_EMPTY_MODEL_ATTEMPTS - 1) {
+          await deps.storage.appendEvent({
+            sessionId: input.sessionId,
+            event: {
+              kind: 'agent.run.warning',
+              payload: {
+                reason: 'model returned an empty assistant turn; retrying the same turn',
+                retryEligible: true,
+              },
+            },
+          });
+          console.warn(
+            `[zuno/agent-loop] empty assistant turn session=${String(input.sessionId)}; retrying attempt ${String(emptyAttempt + 2)}/${String(MAX_EMPTY_MODEL_ATTEMPTS)}`,
+          );
+          continue;
+        }
+
+        await markFailed(
+          deps,
+          input.sessionId,
+          'model_failed',
+          `model returned an empty assistant turn ${String(MAX_EMPTY_MODEL_ATTEMPTS)} times`,
+        );
+        return ok({ outcome: { kind: 'failed', reason: 'model_empty_output' }, budget: budget.snapshot() });
       }
 
-      const usage = await modelResult.usage;
-      const tokensIn = usage.inputTokens ?? 0;
-      const tokensOut = usage.outputTokens ?? 0;
       budget.recordTokens(tokensIn, tokensOut);
 
       // Emit a cost_update event so observability (Langfuse forwarder, cost
@@ -270,8 +321,7 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
         payload: {
           messageId,
           role: 'assistant',
-          contentSummary:
-            accumulatedText.length > 200 ? accumulatedText.slice(0, 200) + '...' : accumulatedText,
+          text: accumulatedText,
         },
       };
       await deps.storage.appendEvent({ sessionId: input.sessionId, event: completedEvent });

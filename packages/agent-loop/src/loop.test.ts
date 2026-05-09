@@ -245,6 +245,7 @@ function makeStubSandbox(): Sandbox {
     provisionWorkspace: fail,
     snapshot: fail,
     createWorkingCopy: fail,
+    attachWorkingCopy: fail,
     destroyWorkingCopy: () => Promise.resolve(ok(undefined)),
     pauseWorkingCopy: () => Promise.resolve(ok(undefined)),
     resumeWorkingCopy: () => Promise.resolve(ok(undefined)),
@@ -597,6 +598,60 @@ describe('runTurn', () => {
     expect(sess?.iterationsUsed).toBe(3);
   });
 
+  it('retries empty model turns within the same runTurn and succeeds without persisting blank assistant messages', async () => {
+    const sid = await seed(storage, 'write the answer');
+    let attempts = 0;
+    const model = makeMockModel({
+      doStream: () => {
+        attempts += 1;
+        return Promise.resolve(
+          attempts < 3
+            ? streamOf(finishStop)
+            : streamOf({ type: 'text-delta', textDelta: 'final answer' }, finishStop),
+        );
+      },
+    });
+
+    const r = await loopWith(model).runTurn({ sessionId: sid });
+    expect(r.isOk()).toBe(true);
+    if (r.isOk()) expect(r.value.outcome.kind).toBe('done');
+    expect(attempts).toBe(3);
+
+    const msgs = storage.messages.get(sid) ?? [];
+    expect(msgs.length).toBe(2);
+    expect(msgs[1]?.role).toBe('assistant');
+    expect(JSON.stringify(msgs[1]?.parts ?? [])).toContain('final answer');
+
+    const warnings = (storage.events.get(sid) ?? []).filter((e) => e.event.kind === 'agent.run.warning');
+    expect(warnings).toHaveLength(2);
+  });
+
+  it('fails the turn after repeated empty model outputs', async () => {
+    const sid = await seed(storage, 'do something');
+    let attempts = 0;
+    const model = makeMockModel({
+      doStream: () => {
+        attempts += 1;
+        return Promise.resolve(streamOf(finishStop));
+      },
+    });
+
+    const r = await loopWith(model).runTurn({ sessionId: sid });
+    expect(r.isOk()).toBe(true);
+    if (r.isOk() && r.value.outcome.kind === 'failed') {
+      expect(r.value.outcome.reason).toBe('model_empty_output');
+    } else {
+      throw new Error(`expected failed outcome, got ${JSON.stringify(r)}`);
+    }
+    expect(attempts).toBe(3);
+
+    const sess = storage.sessions.get(sid);
+    expect(sess?.state.kind).toBe('failed');
+    if (sess?.state.kind === 'failed') {
+      expect(sess.state.reason).toContain('model returned an empty assistant turn 3 times');
+    }
+  });
+
   it('stream error with rate-limit message → agent.run.failed { reason: rate_limited, retryEligible: true }', async () => {
     const sid = await seed(storage, 'task');
     const model = makeMockModel({
@@ -682,6 +737,65 @@ describe('runTurn', () => {
     const promptStr = JSON.stringify(capturedPrompt);
     expect(promptStr).toContain('ALWAYS_LOADED_BODY_MARKER');
     expect(promptStr).toContain('Always-loaded skills');
+  });
+});
+
+describe('runTurn systemPrompt override', () => {
+  it('uses deps.systemPrompt when set, instead of the bundled default', async () => {
+    const storage = makeInMemoryStorage();
+    const sandbox = makeStubSandbox();
+    const skills = makeStubSkills();
+    const memory = makeStubMemory();
+    const sid = await seed(storage, 'whatever');
+
+    let capturedPrompt: unknown = null;
+    const model = makeMockModel({
+      doStream: (args) => {
+        capturedPrompt = args.prompt;
+        return Promise.resolve(streamOf({ type: 'text-delta', textDelta: 'ok' }, finishStop));
+      },
+    });
+
+    const deps: AgentLoopDeps = {
+      storage,
+      sandbox,
+      memory,
+      skills,
+      model,
+      systemPrompt: 'KEPLER_REPORT_AUTHORING_PROMPT_MARKER',
+    };
+    const r = await createAgentLoop(deps).runTurn({ sessionId: sid });
+    expect(r.isOk()).toBe(true);
+
+    const promptStr = JSON.stringify(capturedPrompt);
+    expect(promptStr).toContain('KEPLER_REPORT_AUTHORING_PROMPT_MARKER');
+    // Confirm the bundled default did NOT also leak through.
+    expect(promptStr).not.toContain('You are Zuno, a general-purpose autonomous agent');
+    await storage.close();
+  });
+
+  it('falls back to the bundled default when systemPrompt is omitted', async () => {
+    const storage = makeInMemoryStorage();
+    const sandbox = makeStubSandbox();
+    const skills = makeStubSkills();
+    const memory = makeStubMemory();
+    const sid = await seed(storage, 'whatever');
+
+    let capturedPrompt: unknown = null;
+    const model = makeMockModel({
+      doStream: (args) => {
+        capturedPrompt = args.prompt;
+        return Promise.resolve(streamOf({ type: 'text-delta', textDelta: 'ok' }, finishStop));
+      },
+    });
+
+    const deps: AgentLoopDeps = { storage, sandbox, memory, skills, model };
+    const r = await createAgentLoop(deps).runTurn({ sessionId: sid });
+    expect(r.isOk()).toBe(true);
+
+    const promptStr = JSON.stringify(capturedPrompt);
+    expect(promptStr).toContain('You are Zuno, a general-purpose autonomous agent');
+    await storage.close();
   });
 });
 
