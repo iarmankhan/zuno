@@ -83,7 +83,7 @@ pnpm add @ai-sdk/anthropic   # or another AI SDK provider
 
 ```bash
 # 1. Clone and install
-git clone https://github.com/zuno/zuno && cd zuno
+git clone https://github.com/iarmankhan/zuno && cd zuno
 pnpm install
 
 # 2. Start dependencies (Postgres + Langfuse)

@@ -1,6 +1,6 @@
 import { ESLintUtils } from '@typescript-eslint/utils';
 
-const createRule = ESLintUtils.RuleCreator(() => 'https://github.com/zuno/zuno/blob/main/CONTRIBUTING.md');
+const createRule = ESLintUtils.RuleCreator(() => 'https://github.com/iarmankhan/zuno/blob/main/CONTRIBUTING.md');
 
 const ALLOWED_PACKAGE = '/packages/memory/';
 const PLUGIN_PACKAGES = ['storage', 'sandbox', 'memory', 'skills'] as const;

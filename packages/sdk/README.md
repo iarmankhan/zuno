@@ -1,6 +1,6 @@
 # `@zuno/sdk`
 
-Embed [Zuno](https://github.com/zuno) — a typed AI agent harness with sandboxed tool execution, durable storage, and AI SDK v6 native streaming — directly into your Node app. No service deployment required.
+Embed [Zuno](https://github.com/iarmankhan/zuno) — a typed AI agent harness with sandboxed tool execution, durable storage, and AI SDK v6 native streaming — directly into your Node app. No service deployment required.
 
 The SDK is the canonical entry point. `createZuno(config)` wires up storage, sandbox, memory, skills, and the agent loop into a single small-surface `ZunoClient`. Power users can drop down to the sub-path exports for fine-grained control.
 
