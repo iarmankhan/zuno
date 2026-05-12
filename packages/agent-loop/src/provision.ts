@@ -10,7 +10,7 @@
 
 import { err, ok, type Result } from 'neverthrow';
 import type { OrgId, SessionId, WorkingCopyId } from '@zuno/shared';
-import { archiveRef as brandArchiveRef, type Sandbox, type SandboxError } from '@zuno/sandbox/interface';
+import { archiveRef as brandArchiveRef, type SandboxError, type WorkspaceController } from '@zuno/sandbox/interface';
 import type { Session, Storage } from '@zuno/storage/interface';
 import { timedLifecycle } from './lifecycle-telemetry.js';
 
@@ -21,7 +21,9 @@ export interface SandboxEnvPolicy {
 
 export interface ProvisionDeps {
   readonly storage: Storage;
-  readonly sandbox: Sandbox;
+  readonly sandbox?: WorkspaceController;
+  readonly workspaceController?: WorkspaceController;
+  readonly sandboxKind?: string;
   readonly sandboxEnvPolicy?: SandboxEnvPolicy;
   /** Source of host env values eligible for passthrough. Defaults to process.env. */
   readonly hostEnv?: Readonly<Record<string, string | undefined>>;
@@ -50,6 +52,7 @@ export async function ensureWorkspaceReady(
   deps: ProvisionDeps,
   session: Session,
 ): Promise<Result<EnsuredWorkspace, ProvisionError>> {
+  const controller = resolveProvisionController(deps);
   switch (session.workspaceState) {
     case 'active':
     case 'idle': {
@@ -74,7 +77,7 @@ export async function ensureWorkspaceReady(
       }
       const wcId = session.workingCopyId;
       const resumed = await timedLifecycle(deps.storage, session.id, 'resumeWorkingCopy', () =>
-        deps.sandbox.resumeWorkingCopy(wcId),
+        controller.resumeWorkingCopy(wcId),
       );
       if (!resumed.isOk()) {
         return err({
@@ -97,7 +100,7 @@ export async function ensureWorkspaceReady(
         deps.storage,
         session.id,
         'restoreFromArchive',
-        () => deps.sandbox.restoreFromArchive(ref),
+        () => controller.restoreFromArchive(ref),
       );
       if (!restored.isOk()) {
         // Archive corrupted or vendor lost it — fall back to fresh
@@ -125,14 +128,15 @@ async function provisionFresh(
   deps: ProvisionDeps,
   session: Session,
 ): Promise<Result<EnsuredWorkspace, ProvisionError>> {
-  const provisioned = await deps.sandbox.provisionWorkspace({});
+  const controller = resolveProvisionController(deps);
+  const provisioned = await controller.provisionWorkspace({});
   if (!provisioned.isOk()) {
     return err({ kind: 'sandbox_failed', reason: sandboxReason('provisionWorkspace', provisioned.error) });
   }
 
   const upsert = await deps.storage.upsertWorkspace({
     orgId: session.orgId,
-    sandboxKind: 'local-docker', // legacy field; #50/#51 don't change vendor selection
+    sandboxKind: deps.sandboxKind ?? 'local-docker',
     sandboxRef: provisioned.value.sandboxRef,
     baseSnapshot: provisioned.value.baseSnapshot,
     status: 'ready',
@@ -145,7 +149,7 @@ async function provisionFresh(
   if (!env.ok) return err({ kind: 'storage_failed', reason: env.detail });
 
   const wcSandbox = await timedLifecycle(deps.storage, session.id, 'createWorkingCopy', () =>
-    deps.sandbox.createWorkingCopy({
+    controller.createWorkingCopy({
       workspaceId: upsert.value.id,
       sessionId: session.id,
       fromSnapshot: provisioned.value.baseSnapshot,
@@ -158,6 +162,7 @@ async function provisionFresh(
   }
 
   const wcRow = await deps.storage.createWorkingCopy({
+    id: wcSandbox.value.workingCopyId,
     workspaceId: upsert.value.id,
     sessionId: session.id,
     sandboxRef: wcSandbox.value.sandboxRef,
@@ -177,7 +182,7 @@ async function provisionFresh(
   const linked = await deps.storage.setSessionWorkspace(
     session.id,
     upsert.value.id,
-    wcRow.value.id,
+    wcSandbox.value.workingCopyId,
   );
   if (!linked.isOk()) {
     return err({
@@ -230,4 +235,12 @@ function deriveBranchName(sid: SessionId): string {
 
 function sandboxReason(method: string, e: SandboxError): string {
   return `sandbox.${method}: ${e.kind}${'reason' in e ? ': ' + e.reason : ''}`;
+}
+
+function resolveProvisionController(deps: ProvisionDeps): WorkspaceController {
+  const controller = deps.workspaceController ?? deps.sandbox;
+  if (controller === undefined) {
+    throw new Error('ProvisionDeps is missing a workspace controller');
+  }
+  return controller;
 }

@@ -1,0 +1,64 @@
+{
+    "schema_version": 1,
+    "job_id": "c937b293-5267-4f61-a5c3-12cd1db12272",
+    "job_name": "2026-05-01__15-31-41",
+    "created_at": "2026-05-01T10:01:42.163069Z",
+    "harbor": {
+        "version": "0.6.2",
+        "is_editable": false
+    },
+    "invocation": [
+        "/Users/arman/.local/bin/harbor",
+        "run",
+        "-p",
+        "/tmp/terminal-bench-2-manifest/terminal-bench-2/regex-log",
+        "--agent-import-path",
+        "benchmarks.harbor.zuno_harness_agent:ZunoHarnessAgent",
+        "-n",
+        "1",
+        "-y"
+    ],
+    "n_concurrent_trials": 1,
+    "retry": {
+        "max_retries": 0,
+        "exclude_exceptions": [
+            "RewardFileNotFoundError",
+            "AgentTimeoutError",
+            "RewardFileEmptyError",
+            "VerifierTimeoutError",
+            "VerifierOutputParseError"
+        ],
+        "wait_multiplier": 1.0,
+        "min_wait_sec": 1.0,
+        "max_wait_sec": 60.0
+    },
+    "trials": [
+        {
+            "trial_name": "regex-log__86psK9w",
+            "task": {
+                "name": "regex-log",
+                "type": "local",
+                "digest": "sha256:72f5f52d6b523a00380cb088fcf0ba83a2e2f7b478fdad6515598ab43584e337",
+                "path": "/tmp/terminal-bench-2-manifest/terminal-bench-2/regex-log"
+            },
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "benchmarks.harbor.zuno_harness_agent:ZunoHarnessAgent",
+                "kwargs": {},
+                "env": {}
+            },
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "suppress_override_warnings": false,
+                "env": {},
+                "kwargs": {}
+            },
+            "verifier": {
+                "env": {},
+                "disable": false
+            }
+        }
+    ]
+}

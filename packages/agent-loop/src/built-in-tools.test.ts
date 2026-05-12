@@ -149,6 +149,7 @@ function makeMockSandbox(overrides: MockSandboxOverrides = {}): Sandbox {
     provisionWorkspace: () => Promise.resolve(ok(fakeWorkspace)),
     snapshot: () => Promise.resolve(ok(snapshotId('mock'))),
     createWorkingCopy: () => Promise.resolve(ok(fakeWC)),
+    attachWorkingCopy: () => Promise.resolve(ok(fakeWC)),
     destroyWorkingCopy: () => Promise.resolve(ok(undefined)),
     pauseWorkingCopy: () => Promise.resolve(ok(undefined)),
     resumeWorkingCopy: () => Promise.resolve(ok(undefined)),
@@ -189,11 +190,22 @@ function findTool(tools: readonly Tool[], name: string): Tool {
 }
 
 describe('built-in tools', () => {
-  it('exposes exactly eight tools with the expected names', () => {
+  it('exposes the expected built-in tools', () => {
     const tools = createBuiltinTools(makeMockSandbox(), makeMockSkills(), makeStubStorage());
-    expect(tools.length).toBe(8);
+    expect(tools.length).toBe(10);
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ['bash', 'delegate_task', 'edit', 'fetch', 'glob', 'load_skill', 'read', 'write'].sort(),
+      [
+        'bash',
+        'delegate_task',
+        'edit',
+        'fetch',
+        'glob',
+        'grep',
+        'load_skill',
+        'read',
+        'todo_write',
+        'write',
+      ].sort(),
     );
   });
 
@@ -215,7 +227,13 @@ describe('built-in tools', () => {
     );
     const result = await findTool(tools, 'read').execute({ path: 'foo.txt' }, ctx());
     expect(result.isOk()).toBe(true);
-    if (result.isOk()) expect(result.value).toMatchObject({ content: 'hello' });
+    if (result.isOk()) {
+      expect(result.value).toMatchObject({
+        content: '1: hello',
+        startLine: 1,
+        endLine: 1,
+      });
+    }
   });
 
   it('read: surfaces sandbox errors as ToolError with retryable hint', async () => {
@@ -237,7 +255,7 @@ describe('built-in tools', () => {
 
   it('every sandbox-backed tool errors no_working_copy when ctx.workingCopyId is null', async () => {
     const tools = createBuiltinTools(makeMockSandbox(), makeMockSkills(), makeStubStorage());
-    for (const name of ['read', 'write', 'edit', 'bash', 'fetch', 'glob']) {
+    for (const name of ['read', 'write', 'edit', 'grep', 'bash', 'fetch', 'glob']) {
       const tool = findTool(tools, name);
       const sample =
         name === 'read'
@@ -245,7 +263,9 @@ describe('built-in tools', () => {
           : name === 'write'
             ? { path: 'foo', content: 'x' }
             : name === 'edit'
-              ? { path: 'foo', oldString: 'a', newString: 'b' }
+              ? { path: 'foo', oldString: 'a', newString: 'b', startLine: 1 }
+              : name === 'grep'
+                ? { pattern: 'hello' }
               : name === 'bash'
                 ? { command: 'echo' }
                 : name === 'fetch'
@@ -274,11 +294,20 @@ describe('built-in tools', () => {
     if (r.isOk()) expect(WriteOutput.parse(r.value).bytesWritten).toBe(5);
   });
 
-  it('edit: delegates and reports occurrencesReplaced', async () => {
+  it('edit: replaces a unique match and reports occurrencesReplaced', async () => {
     const tools = createBuiltinTools(
       makeMockSandbox({
-        editFile: (_id, input) =>
-          Promise.resolve(ok({ path: input.path, occurrencesReplaced: 1 })),
+        readFile: () =>
+          Promise.resolve(
+            ok({
+              path: 'a.txt',
+              content: 'foo\nbar\n',
+              truncated: false,
+              totalLines: 2,
+            }),
+          ),
+        writeFile: (_id, input) =>
+          Promise.resolve(ok({ path: input.path, bytesWritten: input.content.length })),
       }),
       makeMockSkills(),
       makeStubStorage(),
@@ -288,6 +317,7 @@ describe('built-in tools', () => {
       ctx(),
     );
     expect(r.isOk()).toBe(true);
+    if (r.isOk()) expect(r.value.occurrencesReplaced).toBe(1);
   });
 
   it('bash: passes signal through and propagates output', async () => {
@@ -315,6 +345,62 @@ describe('built-in tools', () => {
     const r = await findTool(tools, 'bash').execute({ command: 'echo hello' }, c);
     expect(r.isOk()).toBe(true);
     expect(receivedSignal).toBe(ac.signal);
+  });
+
+  it('edit: rewrites the file and returns a computed startLine', async () => {
+    const writes: Array<{ path: string; content: string }> = [];
+    const tools = createBuiltinTools(
+      makeMockSandbox({
+        readFile: () =>
+          Promise.resolve(
+            ok({
+              path: 'a.txt',
+              content: 'one\ntwo\nthree',
+              truncated: false,
+              totalLines: 3,
+            }),
+          ),
+        writeFile: (_id, input) => {
+          writes.push({ path: input.path, content: input.content });
+          return Promise.resolve(ok({ path: input.path, bytesWritten: input.content.length }));
+        },
+      }),
+      makeMockSkills(),
+      makeStubStorage(),
+    );
+
+    const r = await findTool(tools, 'edit').execute(
+      { path: 'a.txt', oldString: 'two', newString: 'TWO', startLine: 2 },
+      ctx(),
+    );
+    expect(r.isOk()).toBe(true);
+    expect(writes).toEqual([{ path: 'a.txt', content: 'one\nTWO\nthree' }]);
+    if (r.isOk()) expect(r.value).toMatchObject({ occurrencesReplaced: 1, startLine: 2 });
+  });
+
+  it('edit: returns an actionable error when oldString is missing', async () => {
+    const tools = createBuiltinTools(
+      makeMockSandbox({
+        readFile: () =>
+          Promise.resolve(
+            ok({
+              path: 'a.txt',
+              content: 'one\ntwo\nthree',
+              truncated: false,
+              totalLines: 3,
+            }),
+          ),
+      }),
+      makeMockSkills(),
+      makeStubStorage(),
+    );
+
+    const r = await findTool(tools, 'edit').execute(
+      { path: 'a.txt', oldString: 'four', newString: 'FOUR', startLine: 2 },
+      ctx(),
+    );
+    expect(r.isErr()).toBe(true);
+    if (r.isErr()) expect(r.error.reason).toContain('No exact match found near line 2');
   });
 
   it('bash: timeout error is surfaced as retryable=true ToolError', async () => {
@@ -350,16 +436,63 @@ describe('built-in tools', () => {
   });
 
   it('glob: returns paths', async () => {
+    const seen: GlobInputType[] = [];
     const tools = createBuiltinTools(
       makeMockSandbox({
-        glob: () => Promise.resolve(ok({ paths: ['a.ts', 'b.ts'] })),
+        glob: (_id, input) => {
+          seen.push(input);
+          return Promise.resolve(ok({ paths: ['a.ts', 'b.ts'] }));
+        },
       }),
       makeMockSkills(),
       makeStubStorage(),
     );
-    const r = await findTool(tools, 'glob').execute({ pattern: '*.ts' }, ctx());
+    const r = await findTool(tools, 'glob').execute({ pattern: '/workspace/**/*.ts' }, ctx());
     expect(r.isOk()).toBe(true);
     if (r.isOk()) expect(GlobOutput.parse(r.value).paths).toEqual(['a.ts', 'b.ts']);
+    expect(seen).toEqual([{ pattern: '**/*.ts' }]);
+  });
+
+  it('grep: runs ripgrep via sandbox.exec and returns stdout', async () => {
+    const seen: ExecInputType[] = [];
+    const tools = createBuiltinTools(
+      makeMockSandbox({
+        exec: (_id, input) => {
+          seen.push(input);
+          return Promise.resolve(
+            ok({
+              stdout: 'src/a.ts:4:hello world\n',
+              stderr: '',
+              exitCode: 0,
+              durationMs: 5,
+              truncated: false,
+            }),
+          );
+        },
+      }),
+      makeMockSkills(),
+      makeStubStorage(),
+    );
+    const r = await findTool(tools, 'grep').execute({ pattern: 'hello', glob: '*.ts' }, ctx());
+    expect(r.isOk()).toBe(true);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.command).toContain('rg');
+    if (r.isOk()) expect(r.value.output).toContain('src/a.ts:4:hello world');
+  });
+
+  it('todo_write: returns the replaced todo list summary', async () => {
+    const tools = createBuiltinTools(makeMockSandbox(), makeMockSkills(), makeStubStorage());
+    const r = await findTool(tools, 'todo_write').execute(
+      {
+        items: [
+          { content: 'inspect repo', status: 'completed' },
+          { content: 'fix evals', status: 'in_progress' },
+        ],
+      },
+      ctx(),
+    );
+    expect(r.isOk()).toBe(true);
+    if (r.isOk()) expect(r.value.summary).toContain('[in_progress] fix evals');
   });
 
   it('load_skill: delegates and reshapes the LoadedSkill into the tool output', async () => {

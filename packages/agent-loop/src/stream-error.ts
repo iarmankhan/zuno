@@ -1,5 +1,5 @@
 import type { FailureReason, SessionId } from '@zuno/shared';
-import type { AgentLoopDeps } from './deps.js';
+import { resolveWorkspaceController, type AgentLoopDeps } from './deps.js';
 import { timedLifecycle } from './lifecycle-telemetry.js';
 import { notifyParentOfChildTerminal } from './loop-resume.js';
 
@@ -79,8 +79,9 @@ export async function forceDestroyOnFailure(
   if (s.parentSessionId !== null) return;
   if (s.workingCopyId === null) return;
   const wcId = s.workingCopyId;
+  const controller = resolveWorkspaceController(deps);
   const destroy = await timedLifecycle(deps.storage, sessionId, 'destroyWorkingCopy', () =>
-    deps.sandbox.destroyWorkingCopy(wcId),
+    controller.destroyWorkingCopy(wcId),
   );
   if (!destroy.isOk()) {
     console.warn(

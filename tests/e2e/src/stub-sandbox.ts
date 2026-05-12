@@ -8,6 +8,7 @@ import {
   workspaceId as brandWorkspaceId,
 } from '@zuno/shared';
 import type {
+  AttachWorkingCopyInput,
   Sandbox,
   SandboxError,
   ProvisionWorkspaceInput,
@@ -55,6 +56,14 @@ export function createStubSandbox(cfg: StubSandboxConfig): Sandbox {
     },
     createWorkingCopy: async (
       _input: CreateWorkingCopyInput,
+    ): Promise<Result<ProvisionedWorkingCopy, SandboxError>> => {
+      return ok({
+        workingCopyId: brandWorkingCopyId('00000000-0000-7000-8000-000000000020'),
+        sandboxRef: root,
+      });
+    },
+    attachWorkingCopy: async (
+      _input: AttachWorkingCopyInput,
     ): Promise<Result<ProvisionedWorkingCopy, SandboxError>> => {
       return ok({
         workingCopyId: brandWorkingCopyId('00000000-0000-7000-8000-000000000020'),

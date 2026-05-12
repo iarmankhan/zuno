@@ -1,0 +1,36 @@
+Traceback (most recent call last):
+  File "/Users/arman/.local/share/uv/tools/harbor/lib/python3.14/site-packages/harbor/trial/trial.py", line 961, in run
+    await self._execute_agent()
+  File "/Users/arman/.local/share/uv/tools/harbor/lib/python3.14/site-packages/harbor/trial/trial.py", line 370, in _execute_agent
+    await asyncio.wait_for(
+    ...<6 lines>...
+    )
+  File "/opt/homebrew/Cellar/python@3.14/3.14.3_1/Frameworks/Python.framework/Versions/3.14/lib/python3.14/asyncio/tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "/Users/arman/Development/somethings/zuno/benchmarks/harbor/zuno_harness_agent.py", line 124, in run
+    raise RuntimeError(
+        f"Zuno harness runner failed with exit {return_code}\nSTDOUT:\n{stdout_text}\nSTDERR:\n{stderr_text}"
+    )
+RuntimeError: Zuno harness runner failed with exit 1
+STDOUT:
+
+STDERR:
+[zuno-harbor] starting bridge=http://127.0.0.1:55649 sandboxRef=/app budget=24
+[zuno-harbor] session=019de4bd-5c19-711d-9921-80fd4b97b97f created
+[zuno-harbor] attached workingCopy=019de4bd-5c19-711d-9921-8b13cf428bc1 ref=/app
+[zuno-harbor] turn=1 begin
+[zuno-harbor] turn=1 messages=2 lastRole=assistant
+[zuno-harbor] turn=1 outcome=continue
+[zuno-harbor] turn=2 begin
+/Users/arman/Development/somethings/zuno/tools/harbor/run-zuno-harbor-task.ts:265
+        timer = setTimeout(() => reject(new Error(label)), timeoutMs);
+                                        ^
+
+Error: turn_2_timeout_15000ms
+    at Timeout.<anonymous> (/Users/arman/Development/somethings/zuno/tools/harbor/run-zuno-harbor-task.ts:265:41)
+    at listOnTimeout (node:internal/timers:605:17)
+    at process.processTimers (node:internal/timers:541:7)
+
+Node.js v25.8.2
+

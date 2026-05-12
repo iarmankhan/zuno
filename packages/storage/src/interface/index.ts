@@ -46,7 +46,7 @@ export type SessionState =
   | { readonly kind: 'waiting_on_children'; readonly childIds: readonly TaskId[] }
   | { readonly kind: 'completed' }
   | { readonly kind: 'failed'; readonly reason: string }
-  | { readonly kind: 'worker_lost'; readonly lastHeartbeatAt: Date };
+  | { readonly kind: 'worker_lost'; readonly lastHeartbeatAt: Date | null };
 
 /**
  * Sandbox-workspace lifecycle state per #50 Pattern A. The sandbox is
@@ -232,6 +232,7 @@ export interface WorkingCopy {
 }
 
 export interface CreateWorkingCopyInput {
+  readonly id?: WorkingCopyId;
   readonly workspaceId: WorkspaceId;
   readonly sessionId: SessionId;
   readonly sandboxRef: string;

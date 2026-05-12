@@ -19,14 +19,21 @@ const EnvSchema = z
     GCP_PROJECT: z.string().min(1).optional(),
     GCP_LOCATION: z.string().min(1).optional(),
     GCP_SERVICE_ACCOUNT_KEY: z.string().min(1).optional(),
+    // Common Vertex naming used in other projects / CI systems.
+    VERTEX_AI_PROJECT_ID: z.string().min(1).optional(),
+    VERTEX_AI_LOCATION: z.string().min(1).optional(),
+    VERTEX_AI_SERVICE_ACCOUNT_KEY: z.string().min(1).optional(),
     // OpenAI extras (Azure OpenAI / proxies).
     OPENAI_BASE_URL: z.string().url().optional(),
     OPENAI_ORG_ID: z.string().min(1).optional(),
-    SANDBOX_KIND: z.enum(['local-docker', 'daytona']).default('local-docker'),
+    SANDBOX_KIND: z.enum(['local-docker', 'daytona', 'direct-system']).default('local-docker'),
     SANDBOX_BASE_IMAGE: z.string().default('node:22-bookworm'),
+    DIRECT_SYSTEM_ROOT: z.string().optional(),
     DAYTONA_API_KEY: z.string().min(1).optional(),
     DAYTONA_API_URL: z.string().url().optional(),
     DAYTONA_NETWORK_ALLOWLIST: z.string().optional(),
+    DAYTONA_AUTO_STOP_INTERVAL_MINUTES: z.coerce.number().int().positive().default(5),
+    DAYTONA_AUTO_DELETE_INTERVAL_MINUTES: z.coerce.number().int().min(-1).optional(),
     // Strict allowlist of host env-var names that may pass through to the
     // sandbox. NOT a forwarder — only names listed here are forwarded.
     // Comma- or whitespace-separated, e.g. "HTTP_PROXY,NO_PROXY". Empty by
@@ -74,11 +81,18 @@ const EnvSchema = z
       }
     }
     if (env.MODEL_PROVIDER === 'anthropic-vertex' || env.MODEL_PROVIDER === 'gemini-vertex') {
-      if (env.GCP_PROJECT === undefined || env.GCP_LOCATION === undefined) {
+      if (firstNonEmpty(env.GCP_PROJECT, env.VERTEX_AI_PROJECT_ID) === undefined) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['GCP_PROJECT'],
-          message: `GCP_PROJECT and GCP_LOCATION are required when MODEL_PROVIDER='${env.MODEL_PROVIDER}'`,
+          message: `GCP_PROJECT or VERTEX_AI_PROJECT_ID is required when MODEL_PROVIDER='${env.MODEL_PROVIDER}'`,
+        });
+      }
+      if (firstNonEmpty(env.GCP_LOCATION, env.VERTEX_AI_LOCATION) === undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['GCP_LOCATION'],
+          message: `GCP_LOCATION or VERTEX_AI_LOCATION is required when MODEL_PROVIDER='${env.MODEL_PROVIDER}'`,
         });
       }
     }
@@ -99,4 +113,30 @@ export function loadEnv(): Env {
     throw new Error(`Invalid environment: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
   }
   return parsed.data;
+}
+
+export function resolveVertexProject(env: Env): string | undefined {
+  return firstNonEmpty(env.GCP_PROJECT, env.VERTEX_AI_PROJECT_ID);
+}
+
+export function resolveVertexLocation(env: Env): string | undefined {
+  return firstNonEmpty(env.GCP_LOCATION, env.VERTEX_AI_LOCATION);
+}
+
+export function resolveVertexServiceAccountKey(env: Env): string | undefined {
+  return firstNonEmpty(env.GCP_SERVICE_ACCOUNT_KEY, env.VERTEX_AI_SERVICE_ACCOUNT_KEY);
+}
+
+export function optionalNonEmpty(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function firstNonEmpty(...values: Array<string | undefined>): string | undefined {
+  for (const value of values) {
+    const normalized = optionalNonEmpty(value);
+    if (normalized !== undefined) return normalized;
+  }
+  return undefined;
 }

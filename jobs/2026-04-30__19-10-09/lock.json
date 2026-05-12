@@ -1,0 +1,73 @@
+{
+    "schema_version": 1,
+    "job_id": "f0493783-cc9f-41b0-90cf-5c4883f23381",
+    "job_name": "2026-04-30__19-10-09",
+    "created_at": "2026-04-30T13:40:09.514879Z",
+    "harbor": {
+        "version": "0.6.2",
+        "is_editable": false
+    },
+    "invocation": [
+        "/Users/arman/.local/bin/harbor",
+        "run",
+        "-p",
+        "benchmarks/harbor/tasks/zuno-gateway-smoke",
+        "--agent-import-path",
+        "benchmarks.harbor.zuno_gateway_agent:ZunoGatewayAgent",
+        "--ae",
+        "ZUNO_API_URL=http://127.0.0.1:18080",
+        "--ae",
+        "ZUNO_AUTH_TOKEN=dev-****ken",
+        "-e",
+        "docker",
+        "-n",
+        "1",
+        "-y"
+    ],
+    "n_concurrent_trials": 1,
+    "retry": {
+        "max_retries": 0,
+        "exclude_exceptions": [
+            "RewardFileNotFoundError",
+            "RewardFileEmptyError",
+            "VerifierOutputParseError",
+            "VerifierTimeoutError",
+            "AgentTimeoutError"
+        ],
+        "wait_multiplier": 1.0,
+        "min_wait_sec": 1.0,
+        "max_wait_sec": 60.0
+    },
+    "trials": [
+        {
+            "trial_name": "zuno-gateway-smoke__qBNsfgC",
+            "task": {
+                "name": "zuno-gateway-smoke",
+                "type": "local",
+                "digest": "sha256:bc3d33a39b83cbfd7aa34136dcac3c5628f590c1acc79083e1bd2f57fa687a9c",
+                "path": "benchmarks/harbor/tasks/zuno-gateway-smoke"
+            },
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "benchmarks.harbor.zuno_gateway_agent:ZunoGatewayAgent",
+                "kwargs": {},
+                "env": {
+                    "ZUNO_API_URL": "http://127.0.0.1:18080",
+                    "ZUNO_AUTH_TOKEN": "dev-****ken"
+                }
+            },
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "suppress_override_warnings": false,
+                "env": {},
+                "kwargs": {}
+            },
+            "verifier": {
+                "env": {},
+                "disable": false
+            }
+        }
+    ]
+}

@@ -8,6 +8,7 @@ import {
   type WorkspaceId,
 } from '@zuno/shared';
 import type {
+  AttachWorkingCopyInput,
   ArchiveRef,
   CreateWorkingCopyInput,
   EditInput,
@@ -40,6 +41,7 @@ export interface DockerSandboxConfig {
 const DEFAULT_BASE_IMAGE = 'node:22-bookworm';
 const DEFAULT_EXEC_TIMEOUT_MS = 10 * 60 * 1000;
 const MAX_FETCH_BODY_BYTES = 4 * 1024 * 1024;
+const WORK_DIR = '/workspace';
 
 function failed(reason: string): SandboxError {
   return { kind: 'execution_failed', reason };
@@ -160,6 +162,13 @@ export function createDockerSandbox(config: DockerSandboxConfig = {}): Sandbox {
       return ok({ workingCopyId: wcId, sandboxRef: containerName });
     },
 
+    async attachWorkingCopy(_input: AttachWorkingCopyInput): Promise<Result<ProvisionedWorkingCopy, SandboxError>> {
+      return err({
+        kind: 'unsupported_operation',
+        reason: 'local-docker cannot attach to an externally managed execution target',
+      });
+    },
+
     async destroyWorkingCopy(id: WorkingCopyId): Promise<Result<void, SandboxError>> {
       const rec = containers.get(id);
       if (rec === undefined) return err(notProvisioned(`unknown working copy ${id}`));
@@ -211,7 +220,7 @@ export function createDockerSandbox(config: DockerSandboxConfig = {}): Sandbox {
     async readFile(id: WorkingCopyId, input: ReadInput): Promise<Result<ReadOutput, SandboxError>> {
       const rec = containers.get(id);
       if (rec === undefined) return err(notProvisioned(`unknown working copy ${id}`));
-      const path = `/workspace/${input.path.replace(/^\/+/, '')}`;
+      const path = resolveInside(input.path);
       const totalR = await dockerExec(
         rec.containerName,
         `wc -l < ${shellQuote(path)} 2>/dev/null || echo -1`,
@@ -238,7 +247,7 @@ export function createDockerSandbox(config: DockerSandboxConfig = {}): Sandbox {
     async writeFile(id: WorkingCopyId, input: WriteInput): Promise<Result<WriteOutput, SandboxError>> {
       const rec = containers.get(id);
       if (rec === undefined) return err(notProvisioned(`unknown working copy ${id}`));
-      const path = `/workspace/${input.path.replace(/^\/+/, '')}`;
+      const path = resolveInside(input.path);
       const dir = path.substring(0, path.lastIndexOf('/')) || '/';
       const r = await dockerExec(
         rec.containerName,
@@ -252,7 +261,7 @@ export function createDockerSandbox(config: DockerSandboxConfig = {}): Sandbox {
     async editFile(id: WorkingCopyId, input: EditInput): Promise<Result<EditOutput, SandboxError>> {
       const rec = containers.get(id);
       if (rec === undefined) return err(notProvisioned(`unknown working copy ${id}`));
-      const path = `/workspace/${input.path.replace(/^\/+/, '')}`;
+      const path = resolveInside(input.path);
       const cur = await dockerExec(rec.containerName, `cat ${shellQuote(path)}`, { timeoutMs: 15_000 });
       if (cur.exitCode !== 0) return err(failed(`read ${input.path}: ${cur.stderr || `exit ${String(cur.exitCode)}`}`));
 
@@ -290,7 +299,7 @@ export function createDockerSandbox(config: DockerSandboxConfig = {}): Sandbox {
     async glob(id: WorkingCopyId, input: GlobInput): Promise<Result<GlobOutput, SandboxError>> {
       const rec = containers.get(id);
       if (rec === undefined) return err(notProvisioned(`unknown working copy ${id}`));
-      const cwd = `/workspace/${(input.cwd ?? '').replace(/^\/+/, '')}`;
+      const cwd = input.cwd !== undefined && input.cwd.length > 0 ? resolveInside(input.cwd) : WORK_DIR;
       // Use shell glob via find + name. Glob pattern translation is intentionally
       // narrow for M1: support `*.ext` and `**/*.ext` style. Use find -path.
       const pattern = input.pattern;
@@ -386,4 +395,14 @@ export function createDockerSandbox(config: DockerSandboxConfig = {}): Sandbox {
       return ok({ ok: false, reason: info.reason ?? 'docker daemon unreachable' } as const);
     },
   };
+}
+
+function resolveInside(p: string): string {
+  if (p.startsWith('/')) {
+    if (!p.startsWith(`${WORK_DIR}/`) && p !== WORK_DIR) {
+      throw new Error(`path escapes /workspace: ${p}`);
+    }
+    return p;
+  }
+  return `${WORK_DIR}/${p}`;
 }

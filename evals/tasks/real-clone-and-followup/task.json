@@ -1,0 +1,7 @@
+{
+  "suite": "real",
+  "requiresNetwork": true,
+  "allowedSandboxKinds": ["local-docker", "daytona"],
+  "iterationBudget": 10,
+  "timeoutMs": 180000
+}

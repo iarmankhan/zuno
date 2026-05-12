@@ -1,0 +1,14 @@
+[zuno-harbor] starting bridge=http://127.0.0.1:56711 sandboxRef=/app budget=24
+/Users/arman/Development/somethings/zuno/tools/harbor/run-zuno-harbor-task.ts:248
+    throw new Error(`${primary}${alias !== undefined ? ` or ${alias}` : ''} is required`);
+          ^
+
+Error: GCP_PROJECT or VERTEX_AI_PROJECT_ID is required
+    at requireEnv (/Users/arman/Development/somethings/zuno/tools/harbor/run-zuno-harbor-task.ts:248:11)
+    at composeModelFromEnv (/Users/arman/Development/somethings/zuno/tools/harbor/run-zuno-harbor-task.ts:220:20)
+    at <anonymous> (/Users/arman/Development/somethings/zuno/tools/harbor/run-zuno-harbor-task.ts:31:43)
+    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)
+
+Node.js v22.22.2

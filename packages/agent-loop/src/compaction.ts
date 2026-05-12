@@ -14,12 +14,12 @@ export const RECENT_MESSAGES_KEPT = 20;
 export const DEFAULT_CONTEXT_WINDOW_TOKENS = 200_000;
 const COMPACTION_MAX_TOKENS = 600;
 
-const COMPACTION_PROMPT = `You are summarizing earlier turns of a coding-agent session so the agent can continue with bounded context.
+const COMPACTION_PROMPT = `You are summarizing earlier turns of an agent session so the agent can continue with bounded context. Sessions can be coding work, research, ops, writing, or anything else the agent has been asked to do — preserve whatever artifacts and decisions matter for THIS session, not just code.
 Summarize the messages below in fewer than 500 tokens. Preserve, in order of priority:
-1. file paths touched and what changed in each
-2. shell/test commands run and their outcomes
+1. concrete artifacts produced (file paths, written content, fetched data) and what's in each
+2. external actions taken (shell/test commands, fetches, sub-agent dispatches) and their outcomes
 3. decisions made and the reasoning behind them
-4. errors encountered and whether they were resolved
+4. errors or blockers encountered and whether they were resolved
 Keep it terse and factual. No preamble, no headers, no commentary about the summary itself.`;
 
 export interface CompactionDecision {

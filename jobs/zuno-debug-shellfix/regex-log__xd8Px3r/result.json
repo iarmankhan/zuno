@@ -1,0 +1,93 @@
+{
+    "id": "5ddd8d09-a0fe-461f-bd18-da05392c12e7",
+    "task_name": "terminal-bench/regex-log",
+    "trial_name": "regex-log__xd8Px3r",
+    "trial_uri": "file:///Users/arman/Development/somethings/zuno/jobs/zuno-debug-shellfix/regex-log__xd8Px3r",
+    "task_id": {
+        "path": "/tmp/terminal-bench-2-manifest/terminal-bench-2/regex-log"
+    },
+    "source": null,
+    "task_checksum": "993ccf8945b50b4acc3af94bec7ade72c047aed23374dacabb2010d7816bd992",
+    "config": {
+        "task": {
+            "path": "/tmp/terminal-bench-2-manifest/terminal-bench-2/regex-log",
+            "git_url": null,
+            "git_commit_id": null,
+            "name": null,
+            "ref": null,
+            "overwrite": false,
+            "download_dir": null,
+            "source": null
+        },
+        "trial_name": "regex-log__xd8Px3r",
+        "trials_dir": "jobs/zuno-debug-shellfix",
+        "timeout_multiplier": 1.0,
+        "agent_timeout_multiplier": null,
+        "verifier_timeout_multiplier": null,
+        "agent_setup_timeout_multiplier": null,
+        "environment_build_timeout_multiplier": null,
+        "agent": {
+            "name": null,
+            "import_path": "benchmarks.harbor.zuno_harness_agent:ZunoHarnessAgent",
+            "model_name": null,
+            "override_timeout_sec": null,
+            "override_setup_timeout_sec": null,
+            "max_timeout_sec": null,
+            "kwargs": {},
+            "env": {}
+        },
+        "environment": {
+            "type": "docker",
+            "import_path": null,
+            "force_build": false,
+            "delete": true,
+            "override_cpus": null,
+            "override_memory_mb": null,
+            "override_storage_mb": null,
+            "override_gpus": null,
+            "suppress_override_warnings": false,
+            "mounts_json": null,
+            "env": {},
+            "kwargs": {}
+        },
+        "verifier": {
+            "override_timeout_sec": null,
+            "max_timeout_sec": null,
+            "env": {},
+            "disable": false
+        },
+        "artifacts": [],
+        "job_id": "9c9cc6f8-99b9-46ed-af2d-161bd63f9ec3"
+    },
+    "agent_info": {
+        "name": "zuno-harness",
+        "version": "0.2.0",
+        "model_info": null
+    },
+    "agent_result": {
+        "n_input_tokens": null,
+        "n_cache_tokens": null,
+        "n_output_tokens": null,
+        "cost_usd": null,
+        "rollout_details": null,
+        "metadata": null
+    },
+    "verifier_result": null,
+    "exception_info": null,
+    "started_at": "2026-05-01T18:29:10.477045Z",
+    "finished_at": "2026-05-01T18:31:12.412325Z",
+    "environment_setup": {
+        "started_at": "2026-05-01T18:29:10.493558Z",
+        "finished_at": "2026-05-01T18:29:11.380011Z"
+    },
+    "agent_setup": {
+        "started_at": "2026-05-01T18:29:11.380078Z",
+        "finished_at": "2026-05-01T18:29:11.380118Z"
+    },
+    "agent_execution": {
+        "started_at": "2026-05-01T18:29:11.380172Z",
+        "finished_at": "2026-05-01T18:31:02.025472Z"
+    },
+    "verifier": null,
+    "step_results": null
+}

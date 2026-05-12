@@ -1,0 +1,6 @@
+[
+  {
+    "text": "Now append a section titled \"Example entrypoints\" to /workspace/REPO_BRIEF.md. List two concrete .js file paths from the cloned repo and add one short sentence explaining what one of those files demonstrates. Reuse the existing clone; do not re-clone.",
+    "expect": "the final file should contain two real entrypoint paths from the repo"
+  }
+]

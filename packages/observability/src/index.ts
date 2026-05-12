@@ -118,3 +118,5 @@ export function createEventForwarder(config: ObservabilityConfig): EventForwarde
     },
   };
 }
+
+export * from './judge-panel.js';

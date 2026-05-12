@@ -1,0 +1,6 @@
+{
+  "suite": "real",
+  "requiresNetwork": true,
+  "iterationBudget": 10,
+  "timeoutMs": 600000
+}

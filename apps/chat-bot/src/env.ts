@@ -33,6 +33,7 @@ const EnvSchema = z.object({
   // organization-plugin install flow + per-workspace bot tokens.
   CHAT_BOT_DEFAULT_ORG_ID: z.string().uuid(),
   CHAT_BOT_VERBOSITY: z.enum(['quiet', 'verbose']).default('quiet'),
+  CHAT_BOT_WORKING_REACTION: z.string().min(1).default('eyes'),
 
   PORT: z.coerce.number().int().positive().default(8081),
 });

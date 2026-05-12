@@ -1,4 +1,4 @@
-import type { ModelProvider, RunnerConfig, RunnerMode } from './types.js';
+import type { EvalSuite, JudgeModelConfig, ModelProvider, RunnerConfig, RunnerMode } from './types.js';
 
 const FAST_COST_CAP_USD = 1;
 const FAST_WALLTIME_CAP_MS = 5 * 60 * 1000;
@@ -7,6 +7,7 @@ const FULL_WALLTIME_CAP_MS = 25 * 60 * 1000;
 
 interface ParsedArgs {
   readonly mode: RunnerMode['kind'];
+  readonly suite: EvalSuite;
   readonly onlyTaskId: string | null;
   readonly recordBaseline: boolean;
   readonly againstRef: string | null;
@@ -14,6 +15,7 @@ interface ParsedArgs {
 
 export function parseArgs(argv: readonly string[]): ParsedArgs {
   let mode: RunnerMode['kind'] = 'full';
+  let suite: EvalSuite = 'fixture';
   let onlyTaskId: string | null = null;
   let recordBaseline = false;
   let againstRef: string | null = null;
@@ -23,6 +25,16 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
       mode = 'fast';
     } else if (a === '--full') {
       mode = 'full';
+    } else if (a === '--suite') {
+      const next = argv[i + 1];
+      if (next === undefined) {
+        throw new Error('--suite requires one of: fixture, real, all');
+      }
+      if (next !== 'fixture' && next !== 'real' && next !== 'all') {
+        throw new Error(`invalid --suite value: ${next}`);
+      }
+      suite = next;
+      i += 1;
     } else if (a === '--task') {
       const next = argv[i + 1];
       if (next === undefined) {
@@ -46,15 +58,17 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
       throw new Error(`unknown argument: ${a}`);
     }
   }
-  return { mode, onlyTaskId, recordBaseline, againstRef };
+  return { mode, suite, onlyTaskId, recordBaseline, againstRef };
 }
 
 export function printUsage(): void {
   console.log(`Usage: pnpm eval:run [flags]
 
-  --fast                Deterministic-only run with $1 / 5min caps
-                        (PR-gate default; skips Langfuse upload).
+  --fast                Deterministic-only run with $1 / 5min caps;
+                        the default for "pnpm ci" and the pre-push hook.
   --full                LLM-judge tier on top (default), $10 / 25min caps.
+  --suite <name>        Which task suite to run: fixture (default),
+                        real, or all.
   --task <id>           Run a single task by id (matches the directory
                         name under evals/tasks/).
   --record              After a successful run, overwrite the on-disk
@@ -65,11 +79,12 @@ export function printUsage(): void {
 
 Environment:
   MODEL_PROVIDER, MODEL_ID, MODEL_API_KEY  — agent model
-  EVAL_JUDGE_PROVIDER, EVAL_JUDGE_MODEL,
-  EVAL_JUDGE_API_KEY                        — LLM-judge model (full mode)
+  EVAL_JUDGE_PANEL_JSON                     — JSON array of judge configs
   SANDBOX_KIND                              — local-docker (default) or daytona
   EVAL_COST_CAP_USD                         — overrides default cap
   EVAL_TASK_TIMEOUT_MS                      — per-task wall-clock cap
+  EVAL_TRANSIENT_TASK_RETRY_COUNT           — extra retries for transient infra/model failures
+  EVAL_TRANSIENT_TASK_RETRY_DELAY_MS        — backoff between task retries
 `);
 }
 
@@ -80,31 +95,29 @@ export function loadConfig(parsed: ParsedArgs): RunnerConfig {
   const rawKey = process.env['MODEL_API_KEY'];
   const modelApiKey = typeof rawKey === 'string' && rawKey.length > 0 ? rawKey : undefined;
 
-  const judgeProvider = parseProvider(process.env['EVAL_JUDGE_PROVIDER']) ?? modelProvider;
-  const judgeModelId = process.env['EVAL_JUDGE_MODEL'] ?? defaultJudgeModelId(judgeProvider);
-  const judgeKeyRaw = process.env['EVAL_JUDGE_API_KEY'] ?? rawKey;
-  const judgeModelApiKey =
-    typeof judgeKeyRaw === 'string' && judgeKeyRaw.length > 0 ? judgeKeyRaw : undefined;
-
   const defaultCap = mode.kind === 'fast' ? FAST_COST_CAP_USD : FULL_COST_CAP_USD;
   const defaultWallcap = mode.kind === 'fast' ? FAST_WALLTIME_CAP_MS : FULL_WALLTIME_CAP_MS;
   const cap = numberFromEnv('EVAL_COST_CAP_USD', defaultCap);
   const wallcap = numberFromEnv('EVAL_WALLTIME_CAP_MS', defaultWallcap);
   const iterBudget = intFromEnv('EVAL_ITERATION_BUDGET', 25);
   const taskTimeout = intFromEnv('EVAL_TASK_TIMEOUT_MS', 600_000);
+  const transientTaskRetryCount = intFromEnv('EVAL_TRANSIENT_TASK_RETRY_COUNT', 1);
+  const transientTaskRetryDelayMs = intFromEnv('EVAL_TRANSIENT_TASK_RETRY_DELAY_MS', 5_000);
+  const judgePanel = loadJudgePanel(modelProvider, modelId, modelApiKey);
 
   return {
     mode,
+    suite: parsed.suite,
     modelProvider,
     modelId,
     modelApiKey,
-    judgeModelProvider: judgeProvider,
-    judgeModelId,
-    judgeModelApiKey,
+    judgePanel,
     costCapUsd: cap,
     walltimeCapMs: wallcap,
     perTaskIterationBudget: iterBudget,
     perTaskTimeoutMs: taskTimeout,
+    transientTaskRetryCount,
+    transientTaskRetryDelayMs,
     costPerMTokensIn: numberFromEnv('EVAL_COST_PER_M_TOKENS_IN', 3),
     costPerMTokensOut: numberFromEnv('EVAL_COST_PER_M_TOKENS_OUT', 15),
     judgeCostPerMTokensIn: numberFromEnv('EVAL_JUDGE_COST_PER_M_TOKENS_IN', 3),
@@ -150,6 +163,90 @@ function defaultJudgeModelId(p: ModelProvider): string {
     case 'openai':
       return ['gpt', '4o'].join('-');
   }
+}
+
+function loadJudgePanel(
+  _modelProvider: ModelProvider,
+  _modelId: string,
+  _modelApiKey: string | undefined,
+): readonly JudgeModelConfig[] {
+  const raw = process.env['EVAL_JUDGE_PANEL_JSON'];
+  if (raw !== undefined && raw.trim().length > 0) {
+    return parseJudgePanelJson(raw);
+  }
+  const defaultIn = numberFromEnv('EVAL_JUDGE_COST_PER_M_TOKENS_IN', 3);
+  const defaultOut = numberFromEnv('EVAL_JUDGE_COST_PER_M_TOKENS_OUT', 15);
+  return [
+    {
+      id: 'judge-gemini-flash',
+      provider: 'gemini-vertex',
+      modelId: 'gemini-2.5-flash',
+      apiKey: undefined,
+      costPerMTokensIn: defaultIn,
+      costPerMTokensOut: defaultOut,
+    },
+    {
+      id: 'judge-gemini-pro',
+      provider: 'gemini-vertex',
+      modelId: 'gemini-2.5-pro',
+      apiKey: undefined,
+      costPerMTokensIn: defaultIn,
+      costPerMTokensOut: defaultOut,
+    },
+    {
+      id: 'judge-claude-sonnet',
+      provider: 'anthropic-vertex',
+      modelId: 'claude-sonnet-4-5',
+      apiKey: undefined,
+      costPerMTokensIn: defaultIn,
+      costPerMTokensOut: defaultOut,
+    },
+  ];
+}
+
+function parseJudgePanelJson(raw: string): readonly JudgeModelConfig[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (e) {
+    const detail = e instanceof Error ? e.message : String(e);
+    throw new Error(`EVAL_JUDGE_PANEL_JSON is not valid JSON: ${detail}`);
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    throw new Error('EVAL_JUDGE_PANEL_JSON must be a non-empty array');
+  }
+  return parsed.map((entry, idx) => parseJudgePanelEntry(entry, idx));
+}
+
+function parseJudgePanelEntry(entry: unknown, idx: number): JudgeModelConfig {
+  if (typeof entry !== 'object' || entry === null) {
+    throw new Error(`EVAL_JUDGE_PANEL_JSON[${String(idx)}] must be an object`);
+  }
+  const record = entry as Record<string, unknown>;
+  const provider = parseProvider(typeof record['provider'] === 'string' ? record['provider'] : undefined);
+  if (provider === null) {
+    throw new Error(`EVAL_JUDGE_PANEL_JSON[${String(idx)}].provider is invalid`);
+  }
+  if (typeof record['id'] !== 'string' || record['id'].trim().length === 0) {
+    throw new Error(`EVAL_JUDGE_PANEL_JSON[${String(idx)}].id is required`);
+  }
+  if (typeof record['modelId'] !== 'string' || record['modelId'].trim().length === 0) {
+    throw new Error(`EVAL_JUDGE_PANEL_JSON[${String(idx)}].modelId is required`);
+  }
+  return {
+    id: record['id'],
+    provider,
+    modelId: record['modelId'],
+    apiKey: typeof record['apiKey'] === 'string' && record['apiKey'].length > 0 ? record['apiKey'] : undefined,
+    costPerMTokensIn:
+      typeof record['costPerMTokensIn'] === 'number'
+        ? record['costPerMTokensIn']
+        : numberFromEnv('EVAL_JUDGE_COST_PER_M_TOKENS_IN', 3),
+    costPerMTokensOut:
+      typeof record['costPerMTokensOut'] === 'number'
+        ? record['costPerMTokensOut']
+        : numberFromEnv('EVAL_JUDGE_COST_PER_M_TOKENS_OUT', 15),
+  };
 }
 
 function numberFromEnv(name: string, fallback: number): number {

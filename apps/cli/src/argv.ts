@@ -79,7 +79,7 @@ function takeStringFlag(args: string[], flag: string): string | null | Error {
   return raw;
 }
 
-export const HELP_TEXT = `zuno — coding agent CLI
+export const HELP_TEXT = `zuno — general-purpose agent CLI
 
 usage:
   zuno run "<task description>" [--budget <n>]
@@ -92,7 +92,9 @@ env:
   ZUNO_AUTH_TOKEN bearer token (dev mode accepts any non-empty value)
 
 note:
-  Cloning a repo is the agent's job — put the URL in the prompt:
+  The task description is freeform — coding work, research, ops automation,
+  data extraction, writing. If the task involves a repo, put the URL in the
+  prompt and let the agent clone it:
     zuno run "Clone https://github.com/foo/bar and fix the failing test"
   Credentials reach the sandbox via the org-secrets store (set via
   POST /api/secrets when M2 #47 lands; until then dev/single-user can

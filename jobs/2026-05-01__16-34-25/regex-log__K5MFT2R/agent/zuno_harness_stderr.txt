@@ -1,0 +1,16 @@
+[zuno-harbor] starting bridge=http://127.0.0.1:58676 sandboxRef=/app budget=24
+[zuno-harbor] session=019de336-35eb-7591-809a-a52bea3fa6c2 created
+[zuno-harbor] attached workingCopy=019de336-35eb-7591-809a-acfafe7c0e46 ref=/app
+[zuno-harbor] turn=1 begin
+[zuno/agent-loop] empty assistant turn session=019de336-35eb-7591-809a-a52bea3fa6c2; continuing
+[zuno-harbor] turn=1 empty_assistant_streak=1
+[zuno-harbor] turn=1 outcome=continue
+[zuno-harbor] turn=2 begin
+[zuno/agent-loop] empty assistant turn session=019de336-35eb-7591-809a-a52bea3fa6c2; continuing
+[zuno-harbor] turn=2 empty_assistant_streak=2
+[zuno-harbor] turn=2 outcome=continue
+[zuno-harbor] turn=3 begin
+[zuno/agent-loop] empty assistant turn session=019de336-35eb-7591-809a-a52bea3fa6c2; continuing
+[zuno-harbor] turn=3 empty_assistant_streak=3
+[zuno-harbor] failing fast on repeated empty assistant turns
+[zuno-harbor] final outcome=failed failureReason=empty_assistant_turns

@@ -28,7 +28,13 @@ const SessionStateRowSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('failed'), reason: z.string() }),
   z.object({
     kind: z.literal('worker_lost'),
-    lastHeartbeatAt: z.union([z.string(), z.date()]).transform((v) => (typeof v === 'string' ? new Date(v) : v)),
+    // lastHeartbeatAt is null for sessions claimed before they ever beat —
+    // the reaper now claims NULL-heartbeat fresh sessions (per the worker
+    // fix) and writes that null straight through into the JSONB state.
+    // Existing sessions with a real heartbeat encode it as an ISO string.
+    lastHeartbeatAt: z
+      .union([z.string(), z.date(), z.null()])
+      .transform((v) => (v === null ? null : typeof v === 'string' ? new Date(v) : v)),
   }),
 ]);
 

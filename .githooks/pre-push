@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Local pre-push gate. Symlink into .git/hooks/pre-push to enable:
+#   ln -s ../../.githooks/pre-push .git/hooks/pre-push
+#
+# Skip with: git push --no-verify
+#
+# Runs the same chain as `pnpm ci` — typecheck, lint, loc-budget, unit
+# tests, eval:fast. The eval:fast leg needs local Postgres + Docker +
+# ANTHROPIC_API_KEY (or your configured MODEL_PROVIDER creds) in .env.
+# Set ZUNO_SKIP_EVAL_GATE=1 to skip evals only and keep the rest.
+
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+
+echo "▸ pre-push gate"
+
+pnpm typecheck
+pnpm lint
+pnpm loc-budget
+pnpm test
+
+if [[ "${ZUNO_SKIP_EVAL_GATE:-0}" == "1" ]]; then
+  echo "▸ ZUNO_SKIP_EVAL_GATE=1 — skipping eval:fast"
+else
+  pnpm eval:fast
+fi
+
+echo "✓ pre-push gate green"

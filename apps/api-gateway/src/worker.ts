@@ -21,6 +21,12 @@ export interface JanitorDeps {
   readonly sandbox: Sandbox;
 }
 
+export interface LifecycleJanitorConfig {
+  readonly idleTimeoutMs: number;
+  readonly archiveTimeoutMs: number;
+  readonly destroyTimeoutMs: number;
+}
+
 export interface RunningWorker {
   stop(): Promise<void>;
 }
@@ -131,7 +137,14 @@ export function startWorker(
     if (sandbox === undefined) return;
     while (running) {
       try {
-        await tickLifecycle({ storage, sandbox });
+        await runLifecycleJanitor(
+          { storage, sandbox },
+          {
+            idleTimeoutMs,
+            archiveTimeoutMs,
+            destroyTimeoutMs,
+          },
+        );
       } catch (e) {
         console.warn(
           '[zuno/worker] lifecycle janitor failed:',
@@ -139,31 +152,6 @@ export function startWorker(
         );
       }
       await sleep(lifecycleIntervalMs);
-    }
-  }
-
-  async function tickLifecycle(deps: JanitorDeps): Promise<void> {
-    const now = Date.now();
-    const idleCutoff = new Date(now - idleTimeoutMs);
-    const archiveCutoff = new Date(now - archiveTimeoutMs);
-    const destroyCutoff = new Date(now - destroyTimeoutMs);
-
-    // 1. idle → paused
-    const idle = await deps.storage.listSessionsByWorkspaceState('idle', idleCutoff);
-    if (idle.isOk()) {
-      for (const s of idle.value) await transitionToPaused(deps, s);
-    }
-
-    // 2. paused → archived (or destroyed if archive unsupported)
-    const paused = await deps.storage.listSessionsByWorkspaceState('paused', archiveCutoff);
-    if (paused.isOk()) {
-      for (const s of paused.value) await transitionToArchived(deps, s);
-    }
-
-    // 3. archived → destroyed
-    const archived = await deps.storage.listSessionsByWorkspaceState('archived', destroyCutoff);
-    if (archived.isOk()) {
-      for (const s of archived.value) await transitionToDestroyed(deps, s);
     }
   }
 
@@ -182,6 +170,31 @@ export function startWorker(
   };
 }
 
+export async function runLifecycleJanitor(
+  deps: JanitorDeps,
+  config: LifecycleJanitorConfig,
+): Promise<void> {
+  const now = Date.now();
+  const idleCutoff = new Date(now - config.idleTimeoutMs);
+  const archiveCutoff = new Date(now - config.archiveTimeoutMs);
+  const destroyCutoff = new Date(now - config.destroyTimeoutMs);
+
+  const idle = await deps.storage.listSessionsByWorkspaceState('idle', idleCutoff);
+  if (idle.isOk()) {
+    for (const s of idle.value) await transitionToPaused(deps, s);
+  }
+
+  const paused = await deps.storage.listSessionsByWorkspaceState('paused', archiveCutoff);
+  if (paused.isOk()) {
+    for (const s of paused.value) await transitionToArchived(deps, s);
+  }
+
+  const archived = await deps.storage.listSessionsByWorkspaceState('archived', destroyCutoff);
+  if (archived.isOk()) {
+    for (const s of archived.value) await transitionToDestroyed(deps, s);
+  }
+}
+
 async function transitionToPaused(deps: JanitorDeps, session: Session): Promise<void> {
   if (session.workingCopyId === null) {
     await deps.storage.setWorkspaceState(session.id, 'destroyed', null, null);
@@ -191,6 +204,15 @@ async function transitionToPaused(deps: JanitorDeps, session: Session): Promise<
   const r = await deps.sandbox.pauseWorkingCopy(session.workingCopyId);
   await emitLifecycle(deps.storage, session.id, 'pauseWorkingCopy', start, r.isOk());
   if (!r.isOk()) {
+    if (r.error.kind === 'not_provisioned') {
+      // The sandbox vendor (or our in-process Map after a gateway
+      // restart) no longer knows this WC. Treat it as already gone:
+      // flip the session to 'destroyed' + clear the WC ref so the next
+      // user message provisions fresh, and stop respinning here every
+      // janitor tick.
+      await deps.storage.setWorkspaceState(session.id, 'destroyed', null, null);
+      return;
+    }
     console.warn(
       `[zuno/worker] pauseWorkingCopy failed for session=${String(session.id)}: ${sandboxReason(r.error)}`,
     );
@@ -212,6 +234,13 @@ async function transitionToArchived(deps: JanitorDeps, session: Session): Promis
       // Sandbox impl doesn't support archive — collapse paused →
       // archived → destroyed into paused → destroyed directly.
       await transitionToDestroyed(deps, session);
+      return;
+    }
+    if (r.error.kind === 'not_provisioned') {
+      // Same self-heal as transitionToPaused — the WC is already gone
+      // from the vendor's perspective, so just mark the session
+      // 'destroyed' and move on.
+      await deps.storage.setWorkspaceState(session.id, 'destroyed', null, null);
       return;
     }
     console.warn(

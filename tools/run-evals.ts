@@ -9,7 +9,8 @@
  * data shape as a real-session post-mortem.
  *
  * CLI flags (#54):
- *   --fast            deterministic-only; $1 / 5min caps; PR-gate default
+ *   --fast            deterministic-only; $1 / 5min caps; default for
+ *                     `pnpm ci` and the optional pre-push hook.
  *   --task <id>       run a single task by directory name
  *   --record          overwrite evals/baseline.json after a passing run
  *   --against <ref>   compare against the baseline recorded at this git ref
@@ -19,7 +20,7 @@
  *
  * Cost cap is enforced at every task boundary; tasks past the cap are
  * marked skipped. Exit code: 0 if every task scored pass; non-zero
- * otherwise so a CI gate can block on $?.
+ * otherwise so the local gate (and any future CI) can block on $?.
  */
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +39,7 @@ const BASELINE_PATH = join(REPO_ROOT, 'evals', 'baseline.json');
 applyDotenv(join(REPO_ROOT, '.env'));
 
 import { loadConfig, parseArgs, printUsage } from './evals/config.js';
+import { writeDiagnosis } from './evals/diagnostics.js';
 import { loadTasks } from './evals/tasks.js';
 import { runTask } from './evals/runner.js';
 import { bootInfra } from './evals/infra.js';
@@ -53,6 +55,8 @@ interface BaselineFile {
   readonly recordedAt: string;
   readonly tasks: readonly BaselineEntry[];
 }
+
+const SANDBOX_KIND = process.env['SANDBOX_KIND'] ?? 'local-docker';
 
 async function main(): Promise<void> {
   let parsedArgs;
@@ -77,13 +81,17 @@ async function main(): Promise<void> {
   }
 
   const allTasks = loadTasks(TASKS_DIR, JUDGES_DIR);
-  const tasks =
-    config.onlyTaskId !== null ? allTasks.filter((t) => t.id === config.onlyTaskId) : allTasks;
+  const tasks = allTasks.filter((t) => {
+    if (config.onlyTaskId !== null && t.id !== config.onlyTaskId) return false;
+    if (config.suite !== 'all' && t.suite !== config.suite) return false;
+    if (t.allowedSandboxKinds !== null && !t.allowedSandboxKinds.includes(SANDBOX_KIND)) return false;
+    return true;
+  });
   if (tasks.length === 0) {
     if (config.onlyTaskId !== null) {
       console.error(`task '${config.onlyTaskId}' not found under ${TASKS_DIR}`);
     } else {
-      console.error(`no tasks found under ${TASKS_DIR}`);
+      console.error(`no tasks found under ${TASKS_DIR} for suite='${config.suite}' sandbox='${SANDBOX_KIND}'`);
     }
     process.exit(2);
   }
@@ -94,7 +102,7 @@ async function main(): Promise<void> {
   const runId = `${startedAt.replace(/[:.]/g, '-')}-${gitSha}`;
 
   console.log(
-    `evals: mode=${config.mode.kind} tasks=${String(tasks.length)} model=${config.modelProvider}/${config.modelId} cap=$${String(config.costCapUsd)} sha=${gitSha} branch=${gitBranch}`,
+    `evals: mode=${config.mode.kind} suite=${config.suite} tasks=${String(tasks.length)} sandbox=${SANDBOX_KIND} model=${config.modelProvider}/${config.modelId} cap=$${String(config.costCapUsd)} sha=${gitSha} branch=${gitBranch}`,
   );
 
   const infra = await bootInfra(config);
@@ -113,13 +121,13 @@ async function main(): Promise<void> {
         continue;
       }
       console.log(`▶ ${task.id} …`);
-      const r = await runTask({
+      const r = await runTaskWithRetries({
         task,
         config,
         storage: infra.storage,
         sandbox: infra.sandbox,
         model: infra.model,
-        judgeModel: infra.judgeModel,
+        judgeModels: infra.judgeModels,
         tokenAdapter: infra.tokenAdapter,
         skillsRoot: REPO_ROOT,
         runId,
@@ -129,8 +137,10 @@ async function main(): Promise<void> {
       const status = passOf(r) ? '✓' : '✗';
       const judgeBit =
         r.judge !== null ? ` judge=${String(r.judge.score)}/100 ${r.judge.pass ? '✓' : '✗'}` : '';
+      const retryBit =
+        r.attemptsUsed > 1 ? ` attempts=${String(r.attemptsUsed)} retries=${JSON.stringify(r.retryReasons)}` : '';
       console.log(
-        `  ${status} ${task.id} det=${String(r.deterministic.pass)} score=${r.deterministic.score.toFixed(2)}${judgeBit} iters=${String(r.iterationsUsed)} tokens=${String(r.tokensIn)}/${String(r.tokensOut)} cost=$${r.costUsd.toFixed(4)} dur=${String(r.durationMs)}ms`,
+        `  ${status} ${task.id} det=${String(r.deterministic.pass)} score=${r.deterministic.score.toFixed(2)}${judgeBit} iters=${String(r.iterationsUsed)} tokens=${String(r.tokensIn)}/${String(r.tokensOut)} cost=$${r.costUsd.toFixed(4)} dur=${String(r.durationMs)}ms${retryBit}`,
       );
       if (r.artifactDir !== null) {
         console.log(`    artifacts: ${r.artifactDir}`);
@@ -142,7 +152,9 @@ async function main(): Promise<void> {
     mkdirSync(RUNS_DIR, { recursive: true });
     const outPath = join(RUNS_DIR, `${runId}.json`);
     writeFileSync(outPath, JSON.stringify(summary, null, 2) + '\n', 'utf8');
+    const diagnosis = writeDiagnosis(outPath, summary);
     console.log(`\nsummary: ${outPath}`);
+    console.log(`diagnosis: ${diagnosis.diagnosisPath}`);
     console.log(
       `  ${String(summary.totals.passed)}/${String(summary.totals.tasks)} passed, ${String(summary.totals.failed)} failed, ${String(summary.totals.skipped)} skipped, total $${summary.totals.totalCostUsd.toFixed(4)}, walltime ${String(summary.totals.walltimeMs)}ms`,
     );
@@ -186,8 +198,101 @@ function skipped(taskId: string, reason: string): TaskResult {
     endReason: null,
     skipped: true,
     skipReason: reason,
+    attemptsUsed: 1,
+    retryReasons: [],
     artifactDir: null,
   };
+}
+
+function taskCrashed(taskId: string, detail: string): TaskResult {
+  return {
+    taskId,
+    deterministic: { pass: false, score: 0, notes: `task crashed: ${detail}` },
+    judge: null,
+    durationMs: 0,
+    iterationsUsed: 0,
+    tokensIn: 0,
+    tokensOut: 0,
+    costUsd: 0,
+    endReason: 'runner_crashed',
+    skipped: false,
+    skipReason: null,
+    attemptsUsed: 1,
+    retryReasons: [],
+    artifactDir: null,
+  };
+}
+
+async function runTaskWithRetries(input: Parameters<typeof runTask>[0]): Promise<TaskResult> {
+  const retryReasons: string[] = [];
+  const maxAttempts = 1 + input.config.transientTaskRetryCount;
+  let last: TaskResult | null = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    let result: TaskResult;
+    try {
+      result = await runTask(input);
+    } catch (e) {
+      const detail = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+      console.error(`  task crashed: ${detail}`);
+      result = taskCrashed(input.task.id, detail);
+    }
+    last = result;
+    if (!shouldRetryTransientTaskFailure(result) || attempt >= maxAttempts) {
+      return {
+        ...result,
+        attemptsUsed: attempt,
+        retryReasons,
+      };
+    }
+    const reason = summarizeRetryReason(result);
+    retryReasons.push(reason);
+    console.log(
+      `  transient failure, retrying ${input.task.id} in ${String(input.config.transientTaskRetryDelayMs)}ms: ${reason}`,
+    );
+    await sleep(input.config.transientTaskRetryDelayMs);
+  }
+
+  return {
+    ...(last ?? taskCrashed(input.task.id, 'retry loop exited without result')),
+    attemptsUsed: maxAttempts,
+    retryReasons,
+  };
+}
+
+function shouldRetryTransientTaskFailure(result: TaskResult): boolean {
+  const notes = result.deterministic.notes.toLowerCase();
+  const endReason = (result.endReason ?? '').toLowerCase();
+  const judgeReasoning = result.judge?.reasoning.toLowerCase() ?? '';
+  const judgeMemberReasoning =
+    result.judge?.judges.map((judge) => judge.reasoning.toLowerCase()).join(' ') ?? '';
+  return containsTransientMarker(`${notes}\n${endReason}\n${judgeReasoning}\n${judgeMemberReasoning}`);
+}
+
+function summarizeRetryReason(result: TaskResult): string {
+  return `${result.endReason ?? '(no end reason)'}: ${result.deterministic.notes}`.slice(0, 240);
+}
+
+function containsTransientMarker(text: string): boolean {
+  return [
+    'headers timeout',
+    'resource_exhausted',
+    'rate limit',
+    'rate_limited',
+    'enotfound',
+    'econnreset',
+    'cannot connect to api',
+    'aiplatform.googleapis.com',
+    'app.daytona.io',
+    'dns',
+    'service unavailable',
+    'no output generated',
+    'model_failed',
+  ].some((needle) => text.includes(needle));
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function buildSummary(
@@ -207,6 +312,7 @@ function buildSummary(
     startedAt,
     endedAt: new Date().toISOString(),
     mode: config.mode.kind,
+    suite: config.suite,
     modelProvider: config.modelProvider,
     modelId: config.modelId,
     costCapUsd: config.costCapUsd,
@@ -223,22 +329,9 @@ function buildSummary(
   };
 }
 
-function compareAgainstBaseline(results: readonly TaskResult[], _ref: string): number {
-  if (!existsSync(BASELINE_PATH)) {
-    console.warn(`warning: --against requested but no baseline exists at ${BASELINE_PATH}; skipping comparison`);
-    return 0;
-  }
-  const raw = readFileSync(BASELINE_PATH, 'utf8');
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    console.warn(`warning: baseline ${BASELINE_PATH} is not valid JSON; skipping comparison`);
-    return 0;
-  }
-  const baseline = parsed as BaselineFile;
-  if (!Array.isArray(baseline.tasks)) {
-    console.warn(`warning: baseline ${BASELINE_PATH} has unexpected shape; skipping comparison`);
+function compareAgainstBaseline(results: readonly TaskResult[], ref: string): number {
+  const baseline = loadBaselineAtRef(ref);
+  if (baseline === null) {
     return 0;
   }
   const byId = new Map(baseline.tasks.map((t) => [t.taskId, t]));
@@ -264,6 +357,41 @@ function compareAgainstBaseline(results: readonly TaskResult[], _ref: string): n
   return regressed;
 }
 
+function loadBaselineAtRef(ref: string): BaselineFile | null {
+  const spec = `${ref}:evals/baseline.json`;
+  let raw = '';
+  try {
+    raw = execSync(`git show ${shellQuote(spec)}`, {
+      encoding: 'utf8',
+      cwd: REPO_ROOT,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch {
+    if (!existsSync(BASELINE_PATH)) {
+      console.warn(`warning: baseline not found at git ref '${ref}' or local ${BASELINE_PATH}; skipping comparison`);
+      return null;
+    }
+    raw = readFileSync(BASELINE_PATH, 'utf8');
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    console.warn(`warning: baseline JSON is invalid for ref '${ref}'; skipping comparison`);
+    return null;
+  }
+  if (
+    typeof parsed !== 'object' ||
+    parsed === null ||
+    !('tasks' in parsed) ||
+    !Array.isArray((parsed as { tasks?: unknown }).tasks)
+  ) {
+    console.warn(`warning: baseline JSON has unexpected shape for ref '${ref}'; skipping comparison`);
+    return null;
+  }
+  return parsed as BaselineFile;
+}
+
 function writeBaseline(results: readonly TaskResult[], gitSha: string): void {
   const baseline: BaselineFile = {
     gitSha,
@@ -285,10 +413,14 @@ function safeExec(cmd: string): string {
   }
 }
 
+function shellQuote(s: string): string {
+  return `'${s.replaceAll("'", `'\\''`)}'`;
+}
+
 function renderCommentMarkdown(summary: RunSummary, regressed: number): string {
   const status = summary.totals.failed === 0 && summary.totals.skipped === 0 && regressed === 0 ? '✅' : '❌';
   const lines: string[] = [];
-  lines.push(`### ${status} eval-gate \`${summary.mode}\` (sha ${summary.gitSha})`);
+  lines.push(`### ${status} eval-gate \`${summary.mode}\` / \`${summary.suite}\` (sha ${summary.gitSha})`);
   lines.push('');
   lines.push(
     `**${String(summary.totals.passed)}/${String(summary.totals.tasks)} passed** · ${String(summary.totals.failed)} failed · ${String(summary.totals.skipped)} skipped · regressed=${String(regressed)} · cost $${summary.totals.totalCostUsd.toFixed(4)} · ${String(Math.round(summary.totals.walltimeMs / 1000))}s wallclock`,

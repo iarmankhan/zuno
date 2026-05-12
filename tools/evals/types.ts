@@ -5,34 +5,47 @@
  */
 
 export type ModelProvider = 'anthropic' | 'anthropic-vertex' | 'gemini-vertex' | 'openai';
+export type EvalSuite = 'fixture' | 'real' | 'all';
+
+export interface JudgeModelConfig {
+  readonly id: string;
+  readonly provider: ModelProvider;
+  readonly modelId: string;
+  readonly apiKey: string | undefined;
+  readonly costPerMTokensIn: number;
+  readonly costPerMTokensOut: number;
+}
 
 export interface RunnerMode {
   /**
-   * `fast` is the PR-gate default: deterministic-scorer-only, hard caps on
-   * cost ($1) and wall-clock (5 min), Langfuse upload skipped. Catches every
-   * regression in the #54 catalog without paying for judges every PR.
+   * `fast` is the local-gate default: deterministic-scorer-only, hard caps
+   * on cost ($1) and wall-clock (5 min). Catches every regression in the
+   * #54 catalog without paying for judges every push.
    *
    * `full` runs the LLM-judge tier on top, with the per-task `judge.md`
-   * deciding whether a task is judge-scored. Triggered by paths-changed in
-   * the workflow or `[run-full-evals]` in the PR.
+   * deciding whether a task is judge-scored. Run before pushing changes to
+   * the loop / system prompt / tool registry / skill corpus.
    */
   readonly kind: 'fast' | 'full';
 }
 
 export interface RunnerConfig {
   readonly mode: RunnerMode;
+  readonly suite: EvalSuite;
   readonly modelProvider: ModelProvider;
   readonly modelId: string;
   readonly modelApiKey: string | undefined;
-  readonly judgeModelProvider: ModelProvider;
-  readonly judgeModelId: string;
-  readonly judgeModelApiKey: string | undefined;
+  readonly judgePanel: readonly JudgeModelConfig[];
   /** Hard $-cap that aborts the run when crossed at a task boundary. */
   readonly costCapUsd: number;
   /** Hard wall-clock cap (ms) that aborts at a task boundary. */
   readonly walltimeCapMs: number;
   readonly perTaskIterationBudget: number;
   readonly perTaskTimeoutMs: number;
+  /** Retry transient infra/model failures at the task boundary this many extra times. */
+  readonly transientTaskRetryCount: number;
+  /** Backoff between transient task retries. */
+  readonly transientTaskRetryDelayMs: number;
   /** Per-million-tokens cost for the agent model (input). */
   readonly costPerMTokensIn: number;
   /** Per-million-tokens cost for the agent model (output). */
@@ -63,6 +76,11 @@ export interface ScriptedTurn {
 export interface TaskDef {
   readonly id: string;
   readonly dir: string;
+  readonly suite: Exclude<EvalSuite, 'all'>;
+  readonly requiresNetwork: boolean;
+  readonly allowedSandboxKinds: readonly string[] | null;
+  readonly iterationBudgetOverride: number | null;
+  readonly timeoutMsOverride: number | null;
   readonly prompt: string;
   /** Files copied into /workspace before setup.sh runs. */
   readonly fixtureFiles: ReadonlyArray<{ readonly path: string; readonly content: string }>;
@@ -86,6 +104,18 @@ export interface JudgeScore {
   readonly reasoning: string;
   readonly failureModes: readonly string[];
   readonly costUsd: number;
+  readonly consensus: 'unanimous' | 'majority' | 'split' | 'all_failed';
+  readonly judges: readonly {
+    readonly judgeId: string;
+    readonly modelProvider: ModelProvider;
+    readonly modelId: string;
+    readonly available: boolean;
+    readonly score: number;
+    readonly pass: boolean;
+    readonly reasoning: string;
+    readonly failureModes: readonly string[];
+    readonly costUsd: number;
+  }[];
 }
 
 export interface TaskResult {
@@ -101,6 +131,8 @@ export interface TaskResult {
   readonly endReason: string | null;
   readonly skipped: boolean;
   readonly skipReason: string | null;
+  readonly attemptsUsed: number;
+  readonly retryReasons: readonly string[];
   /** When non-null, points at evals/results/<runId>/<taskId>/. */
   readonly artifactDir: string | null;
 }
@@ -112,6 +144,7 @@ export interface RunSummary {
   readonly startedAt: string;
   readonly endedAt: string;
   readonly mode: RunnerMode['kind'];
+  readonly suite: EvalSuite;
   readonly modelProvider: ModelProvider;
   readonly modelId: string;
   readonly costCapUsd: number;

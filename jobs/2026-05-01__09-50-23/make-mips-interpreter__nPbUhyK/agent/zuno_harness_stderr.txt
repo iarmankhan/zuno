@@ -1,0 +1,9 @@
+/Users/arman/Development/somethings/zuno/tools/harbor/memory-storage.ts:198
+      const id = workspaceId(newId());
+                 ^
+
+ReferenceError: workspaceId is not defined
+    at Object.upsertWorkspace (/Users/arman/Development/somethings/zuno/tools/harbor/memory-storage.ts:198:18)
+    at <anonymous> (/Users/arman/Development/somethings/zuno/tools/harbor/run-zuno-harbor-task.ts:50:33)
+
+Node.js v22.22.2

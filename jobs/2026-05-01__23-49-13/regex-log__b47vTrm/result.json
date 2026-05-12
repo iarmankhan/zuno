@@ -1,0 +1,98 @@
+{
+    "id": "f15725f1-a44e-4a88-84e8-b15ec7715e26",
+    "task_name": "terminal-bench/regex-log",
+    "trial_name": "regex-log__b47vTrm",
+    "trial_uri": "file:///Users/arman/Development/somethings/zuno/jobs/2026-05-01__23-49-13/regex-log__b47vTrm",
+    "task_id": {
+        "path": "/tmp/terminal-bench-2-manifest/terminal-bench-2/regex-log"
+    },
+    "source": null,
+    "task_checksum": "993ccf8945b50b4acc3af94bec7ade72c047aed23374dacabb2010d7816bd992",
+    "config": {
+        "task": {
+            "path": "/tmp/terminal-bench-2-manifest/terminal-bench-2/regex-log",
+            "git_url": null,
+            "git_commit_id": null,
+            "name": null,
+            "ref": null,
+            "overwrite": false,
+            "download_dir": null,
+            "source": null
+        },
+        "trial_name": "regex-log__b47vTrm",
+        "trials_dir": "jobs/2026-05-01__23-49-13",
+        "timeout_multiplier": 1.0,
+        "agent_timeout_multiplier": null,
+        "verifier_timeout_multiplier": null,
+        "agent_setup_timeout_multiplier": null,
+        "environment_build_timeout_multiplier": null,
+        "agent": {
+            "name": null,
+            "import_path": "benchmarks.harbor.zuno_harness_agent:ZunoHarnessAgent",
+            "model_name": null,
+            "override_timeout_sec": null,
+            "override_setup_timeout_sec": null,
+            "max_timeout_sec": null,
+            "kwargs": {},
+            "env": {}
+        },
+        "environment": {
+            "type": "docker",
+            "import_path": null,
+            "force_build": false,
+            "delete": true,
+            "override_cpus": null,
+            "override_memory_mb": null,
+            "override_storage_mb": null,
+            "override_gpus": null,
+            "suppress_override_warnings": false,
+            "mounts_json": null,
+            "env": {},
+            "kwargs": {}
+        },
+        "verifier": {
+            "override_timeout_sec": null,
+            "max_timeout_sec": null,
+            "env": {},
+            "disable": false
+        },
+        "artifacts": [],
+        "job_id": "5b0d08a1-4b0f-4c06-af78-bb51c4455d26"
+    },
+    "agent_info": {
+        "name": "zuno-harness",
+        "version": "0.2.0",
+        "model_info": null
+    },
+    "agent_result": {
+        "n_input_tokens": null,
+        "n_cache_tokens": null,
+        "n_output_tokens": null,
+        "cost_usd": null,
+        "rollout_details": null,
+        "metadata": null
+    },
+    "verifier_result": null,
+    "exception_info": {
+        "exception_type": "RuntimeError",
+        "exception_message": "Zuno harness runner failed with exit 1\nSTDOUT:\n\nSTDERR:\n[zuno-harbor] starting bridge=http://127.0.0.1:56711 sandboxRef=/app budget=24\n/Users/arman/Development/somethings/zuno/tools/harbor/run-zuno-harbor-task.ts:248\n    throw new Error(`${primary}${alias !== undefined ? ` or ${alias}` : ''} is required`);\n          ^\n\nError: GCP_PROJECT or VERTEX_AI_PROJECT_ID is required\n    at requireEnv (/Users/arman/Development/somethings/zuno/tools/harbor/run-zuno-harbor-task.ts:248:11)\n    at composeModelFromEnv (/Users/arman/Development/somethings/zuno/tools/harbor/run-zuno-harbor-task.ts:220:20)\n    at <anonymous> (/Users/arman/Development/somethings/zuno/tools/harbor/run-zuno-harbor-task.ts:31:43)\n    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.22.2\n",
+        "exception_traceback": "Traceback (most recent call last):\n  File \"/Users/arman/.local/share/uv/tools/harbor/lib/python3.14/site-packages/harbor/trial/trial.py\", line 961, in run\n    await self._execute_agent()\n  File \"/Users/arman/.local/share/uv/tools/harbor/lib/python3.14/site-packages/harbor/trial/trial.py\", line 370, in _execute_agent\n    await asyncio.wait_for(\n    ...<6 lines>...\n    )\n  File \"/opt/homebrew/Cellar/python@3.14/3.14.3_1/Frameworks/Python.framework/Versions/3.14/lib/python3.14/asyncio/tasks.py\", line 488, in wait_for\n    return await fut\n           ^^^^^^^^^\n  File \"/Users/arman/Development/somethings/zuno/benchmarks/harbor/zuno_harness_agent.py\", line 125, in run\n    raise RuntimeError(\n        f\"Zuno harness runner failed with exit {return_code}\\nSTDOUT:\\n{stdout_text}\\nSTDERR:\\n{stderr_text}\"\n    )\nRuntimeError: Zuno harness runner failed with exit 1\nSTDOUT:\n\nSTDERR:\n[zuno-harbor] starting bridge=http://127.0.0.1:56711 sandboxRef=/app budget=24\n/Users/arman/Development/somethings/zuno/tools/harbor/run-zuno-harbor-task.ts:248\n    throw new Error(`${primary}${alias !== undefined ? ` or ${alias}` : ''} is required`);\n          ^\n\nError: GCP_PROJECT or VERTEX_AI_PROJECT_ID is required\n    at requireEnv (/Users/arman/Development/somethings/zuno/tools/harbor/run-zuno-harbor-task.ts:248:11)\n    at composeModelFromEnv (/Users/arman/Development/somethings/zuno/tools/harbor/run-zuno-harbor-task.ts:220:20)\n    at <anonymous> (/Users/arman/Development/somethings/zuno/tools/harbor/run-zuno-harbor-task.ts:31:43)\n    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.22.2\n\n",
+        "occurred_at": "2026-05-01T23:49:24.903644"
+    },
+    "started_at": "2026-05-01T18:19:13.946374Z",
+    "finished_at": "2026-05-01T18:19:35.241593Z",
+    "environment_setup": {
+        "started_at": "2026-05-01T18:19:13.962403Z",
+        "finished_at": "2026-05-01T18:19:24.219491Z"
+    },
+    "agent_setup": {
+        "started_at": "2026-05-01T18:19:24.219557Z",
+        "finished_at": "2026-05-01T18:19:24.219607Z"
+    },
+    "agent_execution": {
+        "started_at": "2026-05-01T18:19:24.219677Z",
+        "finished_at": "2026-05-01T18:19:24.791589Z"
+    },
+    "verifier": null,
+    "step_results": null
+}

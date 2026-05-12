@@ -1,0 +1,37 @@
+{
+    "id": "4c0c26f7-5c89-4bfc-bedd-e4c7d2daa7f1",
+    "started_at": "2026-05-01T23:46:11.826757",
+    "updated_at": "2026-05-01T23:47:33.154832",
+    "finished_at": "2026-05-01T23:47:33.154832",
+    "n_total_trials": 1,
+    "stats": {
+        "n_completed_trials": 1,
+        "n_errored_trials": 1,
+        "n_running_trials": 0,
+        "n_pending_trials": 0,
+        "n_cancelled_trials": 0,
+        "n_retries": 0,
+        "evals": {
+            "zuno-harness__adhoc": {
+                "n_trials": 0,
+                "n_errors": 1,
+                "metrics": [
+                    {
+                        "mean": 0.0
+                    }
+                ],
+                "pass_at_k": {},
+                "reward_stats": {},
+                "exception_stats": {
+                    "RuntimeError": [
+                        "regex-log__9ZvDJ6b"
+                    ]
+                }
+            }
+        },
+        "n_input_tokens": null,
+        "n_cache_tokens": null,
+        "n_output_tokens": null,
+        "cost_usd": null
+    }
+}

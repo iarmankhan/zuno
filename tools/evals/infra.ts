@@ -3,13 +3,22 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testconta
 import type { Sandbox } from '@zuno/sandbox/interface';
 import type { Storage } from '@zuno/storage/interface';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
-import type { RunnerConfig } from './types.js';
+import type { JudgeModelConfig, RunnerConfig } from './types.js';
+
+export interface BootedJudgeModel {
+  readonly id: string;
+  readonly provider: JudgeModelConfig['provider'];
+  readonly modelId: string;
+  readonly model: LanguageModelV3;
+  readonly costPerMTokensIn: number;
+  readonly costPerMTokensOut: number;
+}
 
 export interface BootedInfra {
   readonly storage: Storage;
   readonly sandbox: Sandbox;
   readonly model: LanguageModelV3;
-  readonly judgeModel: LanguageModelV3;
+  readonly judgeModels: readonly BootedJudgeModel[];
   readonly tokenAdapter: ReturnType<typeof import('../../apps/api-gateway/src/token-adapter-factory.js').createTokenAdapter>;
   readonly stop: () => Promise<void>;
 }
@@ -64,27 +73,31 @@ export async function bootInfra(config: RunnerConfig): Promise<BootedInfra> {
               ? { apiUrl: process.env['DAYTONA_API_URL'] }
               : {}),
             defaultImage: baseImage,
-            ...(process.env['DAYTONA_NETWORK_ALLOWLIST'] !== undefined
-              ? { networkAllowList: process.env['DAYTONA_NETWORK_ALLOWLIST'] }
+            autoStopIntervalMinutes: 5,
+            autoDeleteIntervalMinutes: 10,
+            ...(optionalNonEmptyEnv('DAYTONA_NETWORK_ALLOWLIST') !== undefined
+              ? { networkAllowList: optionalNonEmptyEnv('DAYTONA_NETWORK_ALLOWLIST') }
               : {}),
           });
         })()
       : createDockerSandbox({ baseImage });
 
   const model = composeModel(modelFactories, config.modelProvider, config.modelId, config.modelApiKey);
-  const judgeModel = composeModel(
-    modelFactories,
-    config.judgeModelProvider,
-    config.judgeModelId,
-    config.judgeModelApiKey,
-  );
+  const judgeModels = config.judgePanel.map((judge) => ({
+    id: judge.id,
+    provider: judge.provider,
+    modelId: judge.modelId,
+    model: composeModel(modelFactories, judge.provider, judge.modelId, judge.apiKey),
+    costPerMTokensIn: judge.costPerMTokensIn,
+    costPerMTokensOut: judge.costPerMTokensOut,
+  }));
   const tokenAdapter = tokenFactory.createTokenAdapter(config.modelProvider, config.modelId);
 
   return {
     storage,
     sandbox,
     model,
-    judgeModel,
+    judgeModels,
     tokenAdapter,
     stop: async () => {
       await storage.close();
@@ -112,8 +125,12 @@ function composeModel(
     }
     case 'anthropic-vertex':
     case 'gemini-vertex': {
-      const project = requireEnv('GCP_PROJECT', `MODEL_PROVIDER=${provider}`);
-      const location = requireEnv('GCP_LOCATION', `MODEL_PROVIDER=${provider}`);
+      const project =
+        envOrAlias('GCP_PROJECT', 'VERTEX_AI_PROJECT_ID') ??
+        missingEnv('GCP_PROJECT or VERTEX_AI_PROJECT_ID', `MODEL_PROVIDER=${provider}`);
+      const location =
+        envOrAlias('GCP_LOCATION', 'VERTEX_AI_LOCATION') ??
+        missingEnv('GCP_LOCATION or VERTEX_AI_LOCATION', `MODEL_PROVIDER=${provider}`);
       const factory =
         provider === 'anthropic-vertex'
           ? modelFactories.createAnthropicVertexModel
@@ -122,8 +139,8 @@ function composeModel(
         modelId,
         project,
         location,
-        ...(process.env['GCP_SERVICE_ACCOUNT_KEY'] !== undefined
-          ? { serviceAccountKey: process.env['GCP_SERVICE_ACCOUNT_KEY'] }
+        ...(envOrAlias('GCP_SERVICE_ACCOUNT_KEY', 'VERTEX_AI_SERVICE_ACCOUNT_KEY') !== undefined
+          ? { serviceAccountKey: envOrAlias('GCP_SERVICE_ACCOUNT_KEY', 'VERTEX_AI_SERVICE_ACCOUNT_KEY') }
           : {}),
       });
     }
@@ -136,4 +153,19 @@ function requireEnv(name: string, ctx: string): string {
     throw new Error(`${name} is required (${ctx})`);
   }
   return v;
+}
+
+function optionalNonEmptyEnv(name: string): string | undefined {
+  const value = process.env[name];
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function envOrAlias(name: string, alias: string): string | undefined {
+  return optionalNonEmptyEnv(name) ?? optionalNonEmptyEnv(alias);
+}
+
+function missingEnv(name: string, ctx: string): never {
+  throw new Error(`${name} is required (${ctx})`);
 }

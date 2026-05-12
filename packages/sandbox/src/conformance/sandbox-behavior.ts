@@ -222,5 +222,30 @@ export function runSandboxBehaviorConformance(factory: ConformanceFactory): void
       expect(r.isErr()).toBe(true);
       if (r.isErr()) expect(r.error.kind).toBe('not_provisioned');
     });
+
+    // Adapters that hold an in-process cache (e.g. Daytona's wcId →
+    // SDK Sandbox Map) must remain correct across a gateway restart.
+    // The `dropCache` hook simulates that restart by clearing the
+    // cache, then we exec on the SAME WorkingCopyId and expect the
+    // adapter to recover the live handle from durable vendor state
+    // (Daytona uses zuno.wc-id labels). Adapters with no cache to
+    // drop (local-docker derives resource names from the WC id) skip
+    // this test cleanly.
+    it('16. WorkingCopyId remains usable after the adapter cache is dropped', async () => {
+      if (ctx.dropCache === undefined) return;
+      const id = await newWorkingCopy();
+      await sandbox.writeFile(id, { path: 'persisted.txt', content: 'recovered\n' });
+      await ctx.dropCache();
+      const exec = await sandbox.exec(
+        id,
+        { command: 'cat persisted.txt' },
+        new AbortController().signal,
+      );
+      expect(exec.isOk()).toBe(true);
+      if (exec.isOk()) {
+        expect(exec.value.exitCode).toBe(0);
+        expect(exec.value.stdout).toContain('recovered');
+      }
+    });
   });
 }

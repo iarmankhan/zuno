@@ -8,6 +8,7 @@ import {
 import { createTokenAdapter } from './token-adapter-factory.js';
 import { createBetterAuthInstance, type BetterAuthInstance } from '@zuno/auth';
 import { createBuiltinMemory } from '@zuno/memory';
+import { createDirectSystemSandbox } from '@zuno/sandbox-direct-system';
 import { createDockerSandbox } from '@zuno/sandbox-local-docker';
 import { createDaytonaSandbox } from '@zuno/sandbox-daytona';
 import { createFsSkillRepository } from '@zuno/skills';
@@ -16,6 +17,12 @@ import type { Sandbox } from '@zuno/sandbox/interface';
 import type { Storage } from '@zuno/storage/interface';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
 import type { Env } from './env.js';
+import {
+  optionalNonEmpty,
+  resolveVertexLocation,
+  resolveVertexProject,
+  resolveVertexServiceAccountKey,
+} from './env.js';
 
 export interface AuthConfig {
   readonly devBypass: boolean;
@@ -62,6 +69,9 @@ export function compose(env: Env): Composed {
   const agentLoop = createAgentLoop({
     storage,
     sandbox,
+    executionSandbox: sandbox,
+    workspaceController: sandbox,
+    sandboxKind: env.SANDBOX_KIND,
     memory,
     skills,
     model,
@@ -101,19 +111,26 @@ function parsePassthrough(raw: string): readonly string[] {
 
 function composeSandbox(env: Env): Sandbox {
   switch (env.SANDBOX_KIND) {
+    case 'direct-system':
+      return createDirectSystemSandbox({
+        ...(env.DIRECT_SYSTEM_ROOT !== undefined ? { rootDir: env.DIRECT_SYSTEM_ROOT } : {}),
+      });
     case 'local-docker':
       return createDockerSandbox({ baseImage: env.SANDBOX_BASE_IMAGE });
     case 'daytona': {
       if (env.DAYTONA_API_KEY === undefined) {
         throw new Error("DAYTONA_API_KEY is required when SANDBOX_KIND='daytona'");
       }
+      const networkAllowList = optionalNonEmpty(env.DAYTONA_NETWORK_ALLOWLIST);
       return createDaytonaSandbox({
         apiKey: env.DAYTONA_API_KEY,
         ...(env.DAYTONA_API_URL !== undefined ? { apiUrl: env.DAYTONA_API_URL } : {}),
         defaultImage: env.SANDBOX_BASE_IMAGE,
-        ...(env.DAYTONA_NETWORK_ALLOWLIST !== undefined
-          ? { networkAllowList: env.DAYTONA_NETWORK_ALLOWLIST }
+        autoStopIntervalMinutes: env.DAYTONA_AUTO_STOP_INTERVAL_MINUTES,
+        ...(env.DAYTONA_AUTO_DELETE_INTERVAL_MINUTES !== undefined
+          ? { autoDeleteIntervalMinutes: env.DAYTONA_AUTO_DELETE_INTERVAL_MINUTES }
           : {}),
+        ...(networkAllowList !== undefined ? { networkAllowList } : {}),
       });
     }
   }
@@ -127,23 +144,25 @@ function composeModel(env: Env): LanguageModelV3 {
         apiKey: requireApiKey(env, 'anthropic'),
       });
     case 'anthropic-vertex':
-      return createAnthropicVertexModel({
-        modelId: env.MODEL_ID,
-        project: requireGcp(env, 'GCP_PROJECT'),
-        location: requireGcp(env, 'GCP_LOCATION'),
-        ...(env.GCP_SERVICE_ACCOUNT_KEY !== undefined
-          ? { serviceAccountKey: env.GCP_SERVICE_ACCOUNT_KEY }
-          : {}),
-      });
+      {
+        const serviceAccountKey = resolveVertexServiceAccountKey(env);
+        return createAnthropicVertexModel({
+          modelId: env.MODEL_ID,
+          project: requireVertexProject(env),
+          location: requireVertexLocation(env),
+          ...(serviceAccountKey !== undefined ? { serviceAccountKey } : {}),
+        });
+      }
     case 'gemini-vertex':
-      return createGeminiVertexModel({
-        modelId: env.MODEL_ID,
-        project: requireGcp(env, 'GCP_PROJECT'),
-        location: requireGcp(env, 'GCP_LOCATION'),
-        ...(env.GCP_SERVICE_ACCOUNT_KEY !== undefined
-          ? { serviceAccountKey: env.GCP_SERVICE_ACCOUNT_KEY }
-          : {}),
-      });
+      {
+        const serviceAccountKey = resolveVertexServiceAccountKey(env);
+        return createGeminiVertexModel({
+          modelId: env.MODEL_ID,
+          project: requireVertexProject(env),
+          location: requireVertexLocation(env),
+          ...(serviceAccountKey !== undefined ? { serviceAccountKey } : {}),
+        });
+      }
     case 'openai':
       return createOpenAIModel({
         modelId: env.MODEL_ID,
@@ -161,10 +180,18 @@ function requireApiKey(env: Env, providerName: string): string {
   return env.MODEL_API_KEY;
 }
 
-function requireGcp(env: Env, key: 'GCP_PROJECT' | 'GCP_LOCATION'): string {
-  const value = env[key];
+function requireVertexProject(env: Env): string {
+  const value = resolveVertexProject(env);
   if (value === undefined) {
-    throw new Error(`${key} is required for vertex MODEL_PROVIDER`);
+    throw new Error('GCP_PROJECT or VERTEX_AI_PROJECT_ID is required for vertex MODEL_PROVIDER');
+  }
+  return value;
+}
+
+function requireVertexLocation(env: Env): string {
+  const value = resolveVertexLocation(env);
+  if (value === undefined) {
+    throw new Error('GCP_LOCATION or VERTEX_AI_LOCATION is required for vertex MODEL_PROVIDER');
   }
   return value;
 }

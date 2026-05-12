@@ -3,7 +3,7 @@
 Single-purpose deterministic guard against the Slack-output regressions
 that bit dogfooding in late M2:
 
-1. `agent.message.completed.contentSummary` was clipped at 200 characters,
+1. `agent.message.completed.text` was previously clipped at 200 characters,
    silently truncating Slack replies whenever the agent answered in more
    than ~30 words.
 2. A cosmetic `✅ run completed` post was rendered as a real `ThreadPost`
@@ -30,7 +30,7 @@ runner) and the persisted transcript, then asserts:
 
 - The terminal event is `agent.run.completed` (no failure path).
 - For every `agent.message.completed` event with `role: 'assistant'`,
-  the payload's `contentSummary` substring matches a live assistant
+  the payload's `text` field matches a live assistant
   message's concatenated text — i.e. nothing was truncated to a fixed
   byte ceiling.
 - The assistant reply is at least 200 characters long, so the regression

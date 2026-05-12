@@ -55,6 +55,18 @@ export interface CreateWorkingCopyInput {
   readonly env?: Record<string, string>;
 }
 
+export interface AttachWorkingCopyInput {
+  readonly workspaceId: WorkspaceId;
+  readonly sessionId: SessionId;
+  /**
+   * Provider-specific reference to the already-existing execution target.
+   * For direct-system this is a host path under the configured root.
+   */
+  readonly sandboxRef: string;
+  readonly branchName: string;
+  readonly env?: Record<string, string>;
+}
+
 export interface ProvisionedWorkspace {
   readonly workspaceId: WorkspaceId;
   readonly sandboxRef: string;
@@ -78,6 +90,8 @@ export const ReadOutput = z.object({
   content: z.string(),
   truncated: z.boolean(),
   totalLines: z.number().int().nonnegative(),
+  startLine: z.number().int().positive().optional(),
+  endLine: z.number().int().nonnegative().optional(),
 });
 export type ReadOutput = z.infer<typeof ReadOutput>;
 
@@ -95,10 +109,15 @@ export const EditInput = z.object({
   oldString: z.string(),
   newString: z.string(),
   replaceAll: z.boolean().optional(),
+  startLine: z.number().int().positive().optional(),
 });
 export type EditInput = z.infer<typeof EditInput>;
 
-export const EditOutput = z.object({ path: z.string(), occurrencesReplaced: z.number().int().nonnegative() });
+export const EditOutput = z.object({
+  path: z.string(),
+  occurrencesReplaced: z.number().int().nonnegative(),
+  startLine: z.number().int().positive().optional(),
+});
 export type EditOutput = z.infer<typeof EditOutput>;
 
 export const GlobInput = z.object({ pattern: z.string().min(1), cwd: z.string().optional() });
@@ -139,10 +158,40 @@ export const FetchOutput = z.object({
 });
 export type FetchOutput = z.infer<typeof FetchOutput>;
 
-export interface Sandbox {
+export interface ExecutionSurface {
+  readonly kind: string;
+  readonly targetRef: string;
+  readonly workingDirectory: string;
+  readonly environmentDetails?: string;
+
+  readFile(input: ReadInput): Promise<Result<ReadOutput, SandboxError>>;
+  writeFile(input: WriteInput): Promise<Result<WriteOutput, SandboxError>>;
+  editFile(input: EditInput): Promise<Result<EditOutput, SandboxError>>;
+  glob(input: GlobInput): Promise<Result<GlobOutput, SandboxError>>;
+  exec(input: ExecInput): Promise<Result<ExecOutput, SandboxError>>;
+  fetchHttp(input: FetchInput): Promise<Result<FetchOutput, SandboxError>>;
+  health(): Promise<Result<{ readonly ok: true } | { readonly ok: false; readonly reason: string }, SandboxError>>;
+}
+
+export interface ExecutionSandbox {
+  readFile(id: WorkingCopyId, input: ReadInput): Promise<Result<ReadOutput, SandboxError>>;
+  writeFile(id: WorkingCopyId, input: WriteInput): Promise<Result<WriteOutput, SandboxError>>;
+  editFile(id: WorkingCopyId, input: EditInput): Promise<Result<EditOutput, SandboxError>>;
+  glob(id: WorkingCopyId, input: GlobInput): Promise<Result<GlobOutput, SandboxError>>;
+  exec(id: WorkingCopyId, input: ExecInput, signal: AbortSignal): Promise<Result<ExecOutput, SandboxError>>;
+  fetchHttp(
+    id: WorkingCopyId,
+    input: FetchInput,
+    signal: AbortSignal,
+  ): Promise<Result<FetchOutput, SandboxError>>;
+  health(): Promise<Result<{ readonly ok: true } | { readonly ok: false; readonly reason: string }, SandboxError>>;
+}
+
+export interface WorkspaceController {
   provisionWorkspace(input: ProvisionWorkspaceInput): Promise<Result<ProvisionedWorkspace, SandboxError>>;
   snapshot(workspaceId: WorkspaceId): Promise<Result<SnapshotId, SandboxError>>;
   createWorkingCopy(input: CreateWorkingCopyInput): Promise<Result<ProvisionedWorkingCopy, SandboxError>>;
+  attachWorkingCopy(input: AttachWorkingCopyInput): Promise<Result<ProvisionedWorkingCopy, SandboxError>>;
   destroyWorkingCopy(id: WorkingCopyId): Promise<Result<void, SandboxError>>;
   pauseWorkingCopy(id: WorkingCopyId): Promise<Result<void, SandboxError>>;
   resumeWorkingCopy(id: WorkingCopyId): Promise<Result<void, SandboxError>>;
@@ -173,18 +222,32 @@ export interface Sandbox {
    * even when the filesystem state is gone.
    */
   restoreFromArchive(ref: ArchiveRef): Promise<Result<WorkingCopyId, SandboxError>>;
+}
 
-  readFile(id: WorkingCopyId, input: ReadInput): Promise<Result<ReadOutput, SandboxError>>;
-  writeFile(id: WorkingCopyId, input: WriteInput): Promise<Result<WriteOutput, SandboxError>>;
-  editFile(id: WorkingCopyId, input: EditInput): Promise<Result<EditOutput, SandboxError>>;
-  glob(id: WorkingCopyId, input: GlobInput): Promise<Result<GlobOutput, SandboxError>>;
+export interface Sandbox extends WorkspaceController, ExecutionSandbox {}
 
-  exec(id: WorkingCopyId, input: ExecInput, signal: AbortSignal): Promise<Result<ExecOutput, SandboxError>>;
-  fetchHttp(
-    id: WorkingCopyId,
-    input: FetchInput,
-    signal: AbortSignal,
-  ): Promise<Result<FetchOutput, SandboxError>>;
-
-  health(): Promise<Result<{ readonly ok: true } | { readonly ok: false; readonly reason: string }, SandboxError>>;
+export function bindExecutionSurface(
+  sandbox: ExecutionSandbox,
+  id: WorkingCopyId,
+  signal: AbortSignal,
+  meta: {
+    readonly kind?: string;
+    readonly targetRef?: string;
+    readonly workingDirectory?: string;
+    readonly environmentDetails?: string;
+  } = {},
+): ExecutionSurface {
+  return {
+    kind: meta.kind ?? 'working_copy',
+    targetRef: meta.targetRef ?? String(id),
+    workingDirectory: meta.workingDirectory ?? '/workspace',
+    ...(meta.environmentDetails !== undefined ? { environmentDetails: meta.environmentDetails } : {}),
+    readFile: (input) => sandbox.readFile(id, input),
+    writeFile: (input) => sandbox.writeFile(id, input),
+    editFile: (input) => sandbox.editFile(id, input),
+    glob: (input) => sandbox.glob(id, input),
+    exec: (input) => sandbox.exec(id, input, signal),
+    fetchHttp: (input) => sandbox.fetchHttp(id, input, signal),
+    health: () => sandbox.health(),
+  };
 }

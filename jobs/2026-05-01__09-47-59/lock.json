@@ -1,0 +1,66 @@
+{
+    "schema_version": 1,
+    "job_id": "1e1fe22a-ce96-4a67-a627-979b71cbdc12",
+    "job_name": "2026-05-01__09-47-59",
+    "created_at": "2026-05-01T04:18:02.844749Z",
+    "harbor": {
+        "version": "0.6.2",
+        "is_editable": false
+    },
+    "invocation": [
+        "/Users/arman/.local/bin/harbor",
+        "run",
+        "-d",
+        "terminal-bench/terminal-bench-2",
+        "--agent-import-path",
+        "benchmarks.harbor.zuno_harness_agent:ZunoHarnessAgent",
+        "-l",
+        "1",
+        "-n",
+        "1",
+        "-y"
+    ],
+    "n_concurrent_trials": 1,
+    "retry": {
+        "max_retries": 0,
+        "exclude_exceptions": [
+            "RewardFileEmptyError",
+            "VerifierTimeoutError",
+            "AgentTimeoutError",
+            "VerifierOutputParseError",
+            "RewardFileNotFoundError"
+        ],
+        "wait_multiplier": 1.0,
+        "min_wait_sec": 1.0,
+        "max_wait_sec": 60.0
+    },
+    "trials": [
+        {
+            "trial_name": "make-mips-interpreter__EydEe7e",
+            "task": {
+                "name": "terminal-bench/make-mips-interpreter",
+                "type": "package",
+                "digest": "sha256:608e82ecd67ce469824a34181b580cbd0e1096cdfc05fe40edda3e6bfada9773",
+                "source": "terminal-bench/terminal-bench-2"
+            },
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "benchmarks.harbor.zuno_harness_agent:ZunoHarnessAgent",
+                "kwargs": {},
+                "env": {}
+            },
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "suppress_override_warnings": false,
+                "env": {},
+                "kwargs": {}
+            },
+            "verifier": {
+                "env": {},
+                "disable": false
+            }
+        }
+    ]
+}

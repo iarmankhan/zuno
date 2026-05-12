@@ -14,7 +14,7 @@
 // hand.
 
 import { serve } from '@hono/node-server';
-import { Chat } from 'chat';
+import { Chat, type Adapter, type Message as ChatMessage, type Thread as ChatThread } from 'chat';
 import { createSlackAdapter } from '@chat-adapter/slack';
 import { Hono } from 'hono';
 import { createPostgresStorage } from '@zuno/storage';
@@ -28,6 +28,14 @@ import { loadEnv } from './env.js';
 import { GatewayClient } from './gateway-client.js';
 import { createInMemoryStateAdapter } from './state-adapter.js';
 import { stripLeadingMentions } from './strip-mentions.js';
+import {
+  addWorkingReaction,
+  clearWorkingIndicator,
+  InMemoryWorkingIndicatorStore,
+  markWorkingIndicator,
+  rememberWorkingIndicator,
+  removeWorkingReaction,
+} from './working-indicators.js';
 
 const env = loadEnv();
 
@@ -59,11 +67,12 @@ const chat = new Chat({
   // events don't double-process.
   dedupeTtlMs: 6 * 60 * 60 * 1000,
 });
+const workingIndicators = new InMemoryWorkingIndicatorStore();
 
 // Inbound: first @-mention in a channel = new run.
 chat.onNewMention(async (thread, message) => {
   if (message.author.isMe) return; // never act on the bot's own messages
-  await startFreshRun(thread, stripLeadingMentions(message.text));
+  await startFreshRun(thread, message, stripLeadingMentions(message.text));
 });
 
 // Inbound: reply in an already-mapped thread.
@@ -82,32 +91,74 @@ chat.onSubscribedMessage(async (thread, message) => {
 
   const lookup = await storage.getSessionForThread('slack', thread.id);
   if (lookup.isOk()) {
+    await markWorkingIndicator({
+      store: workingIndicators,
+      thread,
+      message,
+      sessionId: String(lookup.value),
+      emoji: env.CHAT_BOT_WORKING_REACTION,
+      logger: console,
+    });
     try {
       await gateway.appendMessage({ sessionId: String(lookup.value), content: promptText });
+      startBridge(thread, brandSessionId(lookup.value), env.CHAT_BOT_VERBOSITY);
     } catch (e) {
+      await clearWorkingIndicator({
+        store: workingIndicators,
+        thread,
+        sessionId: String(lookup.value),
+        logger: console,
+      });
       await thread.post(`Failed to deliver follow-up: ${stringifyError(e)}`);
     }
     return;
   }
   // Map missing — start a fresh run, reuse the thread.
-  await startFreshRun(thread, promptText);
+  await startFreshRun(thread, message, promptText);
 });
 
-interface StartFreshRunThread extends ThreadLike {
-  readonly id: string;
-  subscribe(): Promise<void>;
-}
-
-async function startFreshRun(thread: StartFreshRunThread, rawText: string): Promise<void> {
+async function startFreshRun(thread: SlackThread, message: ChatMessage, rawText: string): Promise<void> {
   const promptText = rawText.trim();
   if (promptText.length === 0) {
     await thread.post('Got an empty mention. Send a task prompt as the message body.');
     return;
   }
+  const reactionAdded = await addWorkingReaction({
+    thread,
+    message,
+    emoji: env.CHAT_BOT_WORKING_REACTION,
+    logger: console,
+  });
   let created;
   try {
     created = await gateway.createRun({ prompt: promptText });
+    if (reactionAdded) {
+      rememberWorkingIndicator({
+        store: workingIndicators,
+        threadId: thread.id,
+        sessionId: created.sessionId,
+        messageId: message.id,
+        emoji: env.CHAT_BOT_WORKING_REACTION,
+      });
+    } else {
+      await markWorkingIndicator({
+        store: workingIndicators,
+        thread,
+        message,
+        sessionId: created.sessionId,
+        emoji: env.CHAT_BOT_WORKING_REACTION,
+        logger: console,
+      });
+    }
   } catch (e) {
+    if (reactionAdded) {
+      await removeWorkingReaction({
+        thread,
+        message,
+        emoji: env.CHAT_BOT_WORKING_REACTION,
+        logger: console,
+      });
+    }
     await thread.post(`Failed to start run: ${stringifyError(e)}`);
     return;
   }
@@ -117,13 +168,17 @@ async function startFreshRun(thread: StartFreshRunThread, rawText: string): Prom
     sessionId: brandSessionId(created.sessionId),
   });
   if (!map.isOk()) {
+    await clearWorkingIndicator({
+      store: workingIndicators,
+      thread,
+      sessionId: created.sessionId,
+      logger: console,
+    });
     await thread.post(`Failed to map thread → session: ${JSON.stringify(map.error)}`);
     return;
   }
   await thread.subscribe();
-  startBridge(thread.id, brandSessionId(created.sessionId), env.CHAT_BOT_VERBOSITY, (post) =>
-    threadPostToSlack(thread, post),
-  );
+  startBridge(thread, brandSessionId(created.sessionId), env.CHAT_BOT_VERBOSITY);
 }
 
 // Bar-chart formatter for plan progress. `checkboxesTotal === 0` ships
@@ -161,30 +216,37 @@ function stringifyError(e: unknown): string {
 const liveBridges = new Set<string>();
 
 function startBridge(
-  threadId: string,
+  thread: SlackThread,
   sessionIdValue: ReturnType<typeof brandSessionId>,
   verbosity: ChatBotVerbosity,
-  post: (out: ThreadPost) => Promise<void>,
 ): void {
+  const threadId = thread.id;
   const key = `slack:${threadId}:${String(sessionIdValue)}`;
   if (liveBridges.has(key)) return;
   liveBridges.add(key);
   void (async () => {
     // Fire the typing dot before the first event lands — keeps the
     // user from seeing dead air while the agent boots its first turn.
-    if (verbosity === 'verbose') {
-      try {
-        await post({ kind: 'typing' });
-      } catch {
-        /* indicator failure is harmless; bridging continues */
-      }
+    try {
+      await threadPostToSlack(thread, { kind: 'typing' });
+    } catch {
+      /* indicator failure is harmless; bridging continues */
     }
     try {
       await bridgeAgentEventsToThread({
         storage,
         sessionId: sessionIdValue,
         verbosity,
-        post,
+        post: (post) => threadPostToSlack(thread, post),
+        onEventProcessed: async (row) => {
+          if (row.event.kind !== 'agent.run.completed' && row.event.kind !== 'agent.run.failed') return;
+          await clearWorkingIndicator({
+            store: workingIndicators,
+            thread,
+            sessionId: String(sessionIdValue),
+            logger: console,
+          });
+        },
         logger: {
           warn: (m) => {
             console.warn(`[bridge ${key}]`, m);
@@ -198,6 +260,11 @@ function startBridge(
     }
   })();
 }
+
+type SlackThread = ChatThread & {
+  readonly id: string;
+  readonly adapter?: Adapter;
+};
 
 interface ThreadLike {
   post(message: string): Promise<unknown>;

@@ -64,7 +64,12 @@ export async function writeArtifacts(
   writeFileSync(join(dir, 'score.json'), JSON.stringify(scoreFile, null, 2) + '\n', 'utf8');
 
   if (input.judge !== null) {
-    const judgeText = `score: ${String(input.judge.score)}/100\npass: ${String(input.judge.pass)}\ncost: $${input.judge.costUsd.toFixed(4)}\n\nfailure modes:\n${input.judge.failureModes.map((f) => `  - ${f}`).join('\n')}\n\nreasoning:\n${input.judge.reasoning}\n`;
+    const judgeText = `score: ${String(input.judge.score)}/100\npass: ${String(input.judge.pass)}\nconsensus: ${input.judge.consensus}\ncost: $${input.judge.costUsd.toFixed(4)}\n\nfailure modes:\n${input.judge.failureModes.map((f) => `  - ${f}`).join('\n')}\n\nreasoning:\n${input.judge.reasoning}\n\njudges:\n${input.judge.judges
+      .map(
+        (judge) =>
+          `- ${judge.judgeId} (${judge.modelProvider}/${judge.modelId}) available=${String(judge.available)} pass=${String(judge.pass)} score=${String(judge.score)} cost=$${judge.costUsd.toFixed(4)}\n  failure modes: ${judge.failureModes.join(', ') || '(none)'}\n  reasoning: ${judge.reasoning}`,
+      )
+      .join('\n')}\n`;
     writeFileSync(join(dir, 'judge-reasoning.txt'), judgeText, 'utf8');
   }
 

@@ -1,10 +1,10 @@
-import { generateText } from 'ai';
 import { z } from 'zod';
-import type { LanguageModelV3 } from '@ai-sdk/provider';
+import { runStructuredJudgePanel } from '../../packages/observability/src/judge-panel.js';
 import type { EventRow, Message, Storage } from '@zuno/storage/interface';
 import { eventSequence as brandEventSeq } from '@zuno/shared';
 import type { SessionId } from '@zuno/shared';
-import type { JudgeScore, RunnerConfig, TaskDef } from './types.js';
+import type { JudgeScore, TaskDef } from './types.js';
+import type { BootedJudgeModel } from './infra.js';
 
 const JUDGE_OUTPUT_SCHEMA = z.object({
   score: z.number().min(0).max(100),
@@ -19,18 +19,14 @@ export interface InvokeJudgeInput {
   readonly task: TaskDef;
   readonly sessionId: SessionId;
   readonly storage: Storage;
-  readonly judgeModel: LanguageModelV3;
-  readonly config: RunnerConfig;
+  readonly judges: readonly BootedJudgeModel[];
 }
 
 /**
- * Run the LLM-judge for a task. The judge prompt template is the task's
- * `judge.md` content; the runner stitches in the agent transcript +
- * deterministic event slices. Output is constrained to a strict JSON
- * shape; anything else fails the parse and returns a hard `pass: false`
- * with the failure surfaced in `reasoning`.
- *
- * Cost: bounded by JUDGE_MAX_TOKENS + the input prompt size.
+ * Run the LLM-judge panel for a task. Each judge grades the transcript
+ * independently against the task-local rubric. The aggregate verdict is a
+ * majority vote across the configured panel; flaky individual judges are
+ * preserved in `judges[]` instead of collapsing the whole eval.
  */
 export async function invokeJudge(input: InvokeJudgeInput): Promise<JudgeScore> {
   const messagesR = await input.storage.getMessages(input.sessionId);
@@ -39,36 +35,96 @@ export async function invokeJudge(input: InvokeJudgeInput): Promise<JudgeScore> 
   const eventSummary = renderEventSummary(eventsR.isOk() ? eventsR.value : []);
   const fullPrompt = buildJudgePrompt(input.task, transcript, eventSummary);
 
-  const result = await generateText({
-    model: input.judgeModel,
-    prompt: fullPrompt,
-    maxOutputTokens: JUDGE_MAX_TOKENS,
-    temperature: 0,
+  const members = await runStructuredJudgePanel({
+    judges: input.judges.map((judge) => ({
+      judgeId: judge.id,
+      model: judge.model,
+      prompt: fullPrompt,
+      outputSchema: JUDGE_OUTPUT_SCHEMA,
+      maxOutputTokens: JUDGE_MAX_TOKENS,
+      temperature: 0,
+      retryAttempts: 1,
+      costPerMTokensIn: judge.costPerMTokensIn,
+      costPerMTokensOut: judge.costPerMTokensOut,
+      normalizeObject: (raw) =>
+        raw['failure_modes'] === undefined && Array.isArray(raw['failureModes'])
+          ? { ...raw, failure_modes: raw['failureModes'] }
+          : raw,
+    })),
   });
 
-  const tokensIn = result.usage.inputTokens ?? 0;
-  const tokensOut = result.usage.outputTokens ?? 0;
-  const costUsd =
-    (tokensIn * input.config.judgeCostPerMTokensIn +
-      tokensOut * input.config.judgeCostPerMTokensOut) /
-    1_000_000;
+  const scoredMembers = members.map((member, idx) => {
+    const judge = input.judges[idx]!;
+    if (member.ok) {
+      return {
+        judgeId: judge.id,
+        modelProvider: judge.provider,
+        modelId: judge.modelId,
+        available: true,
+        score: member.value.score,
+        pass: member.value.pass,
+        reasoning: member.value.reasoning,
+        failureModes: member.value.failure_modes,
+        costUsd: member.costUsd,
+      };
+    }
+    return {
+      judgeId: judge.id,
+      modelProvider: judge.provider,
+      modelId: judge.modelId,
+      available: false,
+      score: 0,
+      pass: false,
+      reasoning: `judge failed: ${member.error}`,
+      failureModes: ['judge_output_failed'],
+      costUsd: member.costUsd,
+    };
+  });
 
-  const parsed = parseJudgeJson(result.text);
-  if (parsed === null) {
+  const available = scoredMembers.filter((judge) => judge.available);
+  const totalCostUsd = scoredMembers.reduce((sum, judge) => sum + judge.costUsd, 0);
+  if (available.length === 0) {
     return {
       score: 0,
       pass: false,
-      reasoning: `judge output did not parse as expected JSON. raw=${result.text.slice(0, 500)}`,
-      failureModes: ['judge_parse_failed'],
-      costUsd,
+      reasoning: 'all panel judges failed to return a usable verdict',
+      failureModes: ['judge_panel_failed'],
+      costUsd: totalCostUsd,
+      consensus: 'all_failed',
+      judges: scoredMembers,
     };
   }
+
+  const requiredMajority = Math.floor(scoredMembers.length / 2) + 1;
+  const passVotes = available.filter((judge) => judge.pass).length;
+  const failVotes = available.length - passVotes;
+  const averageScore = Math.round(
+    available.reduce((sum, judge) => sum + judge.score, 0) / available.length,
+  );
+  const consensus: JudgeScore['consensus'] =
+    passVotes === available.length || failVotes === available.length
+      ? 'unanimous'
+      : passVotes >= requiredMajority || failVotes >= requiredMajority
+        ? 'majority'
+        : 'split';
+  const pass = passVotes >= requiredMajority;
+  const failureModes = [...new Set(scoredMembers.flatMap((judge) => judge.failureModes))];
+  const reasoning =
+    `Panel ${consensus}: ${String(passVotes)}/${String(scoredMembers.length)} pass votes, ${String(
+      scoredMembers.length - passVotes,
+    )}/${String(scoredMembers.length)} non-pass. ` +
+    available
+      .map((judge) => `${judge.judgeId}: ${judge.reasoning}`)
+      .join(' ');
+
   return {
-    score: parsed.score,
-    pass: parsed.pass,
-    reasoning: parsed.reasoning,
-    failureModes: parsed.failure_modes,
-    costUsd,
+    score: averageScore,
+    pass,
+    reasoning,
+    failureModes,
+    costUsd: totalCostUsd,
+    consensus,
+    judges: scoredMembers,
   };
 }
 
@@ -119,8 +175,6 @@ function renderTranscript(messages: readonly Message[]): string {
           out.push(`[tool ${p.toolName} → ok] ${inputJson} → ${JSON.stringify(p.output)}`);
         } else if (p.state === 'output-error') {
           out.push(`[tool ${p.toolName} → error] ${inputJson} → ${p.errorText}`);
-        } else {
-          out.push(`[tool ${p.toolName} → ${p.state}] ${inputJson}`);
         }
       }
     }
@@ -129,37 +183,22 @@ function renderTranscript(messages: readonly Message[]): string {
 }
 
 function renderEventSummary(events: readonly EventRow[]): string {
-  // The judge doesn't need the full event stream; show it the kinds and
-  // counts plus the terminal event.
-  const counts = new Map<string, number>();
-  let terminal: string | null = null;
-  for (const ev of events) {
-    counts.set(ev.event.kind, (counts.get(ev.event.kind) ?? 0) + 1);
-    if (
-      ev.event.kind === 'agent.run.completed' ||
-      ev.event.kind === 'agent.run.failed' ||
-      ev.event.kind === 'agent.run.split'
-    ) {
-      terminal = ev.event.kind;
-    }
-  }
-  const lines: string[] = [];
-  for (const [kind, n] of counts) {
-    lines.push(`  ${kind}: ${String(n)}`);
-  }
-  return `terminal: ${terminal ?? 'none'}\nevent counts:\n${lines.join('\n')}`;
-}
-
-function parseJudgeJson(raw: string): z.infer<typeof JUDGE_OUTPUT_SCHEMA> | null {
-  // Models occasionally wrap JSON in fences despite the instruction; strip
-  // them before parsing.
-  const cleaned = raw.trim().replace(/^```(?:json)?\s*/u, '').replace(/```\s*$/u, '');
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(cleaned);
-  } catch {
-    return null;
-  }
-  const validated = JUDGE_OUTPUT_SCHEMA.safeParse(parsed);
-  return validated.success ? validated.data : null;
+  if (events.length === 0) return '(no events)';
+  return events
+    .map((row) => {
+      const event = row.event;
+      switch (event.kind) {
+        case 'agent.run.completed':
+          return 'run completed';
+        case 'agent.run.failed':
+          return `run failed: ${event.payload.reason}`;
+        case 'agent.run.warning':
+          return `warning: ${event.payload.reason}`;
+        case 'agent.tool.completed':
+          return `tool ${event.payload.toolCallId} ${event.payload.status}: ${event.payload.summary}`;
+        default:
+          return event.kind;
+      }
+    })
+    .join('\n');
 }
