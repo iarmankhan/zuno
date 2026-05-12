@@ -20,10 +20,11 @@ coverage/
 __pycache__/
 *.pyc
 
-# Eval runtime artifacts — captured transcripts and per-run diagnosis
-# files from `pnpm eval:*` are large, per-run, and not source.
+# Eval runtime artifacts — captured transcripts, per-run diagnosis
+# files, and summary comments from `pnpm eval:*` are large, per-run,
+# and not source.
 evals/results/
-evals/runs/*.diagnosis.md
+evals/runs/
 
 .claude/settings.local.json
 .claude/scheduled_tasks.lock

@@ -44,9 +44,7 @@ export async function applyMigrations(config: ApplyMigrationsConfig): Promise<vo
 }
 
 /**
- * Public-API alias matching the SDK's documented surface
- * (`runMigrations` per `issues/55-publish-zuno-as-embeddable-sdk-package.md`
- * §4). Same behavior as `applyMigrations`; renamed for the consumer-
- * facing API.
+ * Public-API alias matching the SDK's documented surface. Same
+ * behavior as `applyMigrations`; renamed for the consumer-facing API.
  */
 export const runMigrations = applyMigrations;

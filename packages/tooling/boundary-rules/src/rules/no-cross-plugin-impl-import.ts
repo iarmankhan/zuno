@@ -2,7 +2,7 @@ import { ESLintUtils } from '@typescript-eslint/utils';
 
 const PLUGIN_PACKAGES = ['storage', 'sandbox', 'memory', 'skills'] as const;
 
-const createRule = ESLintUtils.RuleCreator(() => 'https://github.com/zuno/zuno/blob/main/ARCHITECTURE.md');
+const createRule = ESLintUtils.RuleCreator(() => 'https://github.com/zuno/zuno/blob/main/CONTRIBUTING.md');
 
 export const noCrossPluginImplImport = createRule({
   name: 'no-cross-plugin-impl-import',

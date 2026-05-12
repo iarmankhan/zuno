@@ -135,7 +135,7 @@ The default `@zuno/memory` provider stores memories in Postgres alongside the ev
 
 ## Status
 
-Zuno is in active development. The agent loop, storage layer, sandbox abstraction, multi-tenant auth, and AI SDK v6 stream translation are all in place; the public SDK surface ([`@zuno/sdk`](./packages/sdk)) is the canonical embedding path. Current focus is hardening the eval suite, sandbox lifecycle, and production-readiness ahead of the 0.1 release.
+Zuno is in active development. The agent loop, storage layer, sandbox abstraction, multi-tenant auth, and AI SDK v6 stream translation are all in place; the public SDK surface ([`@zuno/sdk`](./packages/sdk)) is the canonical embedding path and is staged for a `0.1.0` release on GitHub Packages. Current focus is hardening the eval suite, sandbox lifecycle, and production-readiness.
 
 We do not recommend running Zuno in production yet. We do recommend trying it.
 

@@ -86,7 +86,7 @@ Fix the smallest classified root cause first, rerun the failing task, and only t
 If you are intentionally accepting a regression — model swap, prompt rewrite, dropped feature — set the env var `ZUNO_EVAL_ACCEPT_REGRESSION` to a one-line reason for the run that records the new baseline:
 
 ```sh
-ZUNO_EVAL_ACCEPT_REGRESSION="swapping default model from sonnet-4-5 to sonnet-4-6; \
+ZUNO_EVAL_ACCEPT_REGRESSION="swapping default model from sonnet-4.5 to sonnet-4.6; \
 dogfooding judge score expected to dip 2-3 points pending tuning" \
 pnpm eval:run --record
 ```

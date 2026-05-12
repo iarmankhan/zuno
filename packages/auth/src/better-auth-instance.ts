@@ -21,12 +21,12 @@ const POSTGRES_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
 /**
  * Build the Better Auth instance for the api-gateway.
  *
- * Plugins wired (M2 scope per issues/27):
+ * Plugins wired:
  * - email/password (built-in)
  * - organization plugin
  * - apiKey plugin
  *
- * SSO/OIDC is descoped to M3 at user direction.
+ * SSO/OIDC is intentionally out of scope for now.
  *
  * IDs are UUIDs (`advanced.database.generateId`) so Better Auth's primary
  * keys plug directly into our branded UserId / OrgId types and FK from

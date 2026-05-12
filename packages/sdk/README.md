@@ -144,7 +144,7 @@ No custom transport class — just point `DefaultChatTransport` at your route.
 
 ## Database migrations
 
-Migrations live in `dist/migrations/` and are run via:
+The drizzle-kit migrations ship inside `@zuno/storage`'s `migrations/` folder and are applied via:
 
 ```ts
 import { applyMigrations } from "@zuno/sdk/storage";

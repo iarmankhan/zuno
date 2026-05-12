@@ -2,7 +2,7 @@
  * SDK consumer smoke test — packs `@zuno/sdk` and consumes it from a
  * scratch directory, mimicking what a real downstream installer sees.
  *
- * Acceptance criteria from `issues/55-publish-zuno-as-embeddable-sdk-package.md`:
+ * Acceptance shape:
  *   - `pnpm add @zuno/sdk ai drizzle-orm pg` (simulated via the tarball)
  *     followed by `createZuno(...)` compiles, runs, and successfully
  *     completes one `runTurn` against a non-trivial prompt.
