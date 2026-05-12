@@ -1,0 +1,28 @@
+{
+  "$schema": "https://unpkg.com/@changesets/config@3.1.4/schema.json",
+  "changelog": "@changesets/cli/changelog",
+  "commit": false,
+  "fixed": [
+    [
+      "@zuno/sdk",
+      "@zuno/agent-loop",
+      "@zuno/ai-sdk-stream",
+      "@zuno/auth",
+      "@zuno/chat-bot-glue",
+      "@zuno/memory",
+      "@zuno/observability",
+      "@zuno/sandbox",
+      "@zuno/sandbox-daytona",
+      "@zuno/sandbox-direct-system",
+      "@zuno/sandbox-local-docker",
+      "@zuno/shared",
+      "@zuno/skills",
+      "@zuno/storage"
+    ]
+  ],
+  "linked": [],
+  "access": "restricted",
+  "baseBranch": "main",
+  "updateInternalDependencies": "patch",
+  "ignore": ["@zuno/api-gateway", "@zuno/chat-bot", "@zuno/cli", "@zuno/e2e"]
+}

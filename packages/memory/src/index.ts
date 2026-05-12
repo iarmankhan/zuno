@@ -1,2 +1,2 @@
 export * from './interface/index.js';
-export { createBuiltinMemory } from './impl/builtin.js';
+export { createBuiltinMemory, type BuiltinMemoryConfig } from './impl/builtin.js';

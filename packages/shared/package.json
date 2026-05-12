@@ -1,7 +1,7 @@
 {
   "name": "@zuno/shared",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
+  "private": false,
   "license": "MIT",
   "type": "module",
   "main": "./src/index.ts",
@@ -11,7 +11,9 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
-    "test": "echo 'no tests yet'"
+    "test": "echo 'no tests yet'",
+    "build": "tsup",
+    "prepublishOnly": "pnpm build"
   },
   "dependencies": {
     "neverthrow": "^8.1.0",
@@ -21,6 +23,27 @@
   "devDependencies": {
     "@types/uuid": "^10.0.0",
     "@zuno/tsconfig": "workspace:*",
-    "typescript": "^5.6.0"
+    "typescript": "^5.6.0",
+    "@zuno/build-config": "workspace:*",
+    "tsup": "^8.5.1"
+  },
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "publishConfig": {
+    "access": "restricted",
+    "main": "./dist/index.js",
+    "module": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      }
+    },
+    "registry": "https://npm.pkg.github.com"
   }
 }

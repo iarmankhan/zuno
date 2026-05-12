@@ -1,0 +1,50 @@
+{
+  "name": "@zuno/sandbox-direct-system",
+  "version": "0.1.0",
+  "private": false,
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run --passWithNoTests",
+    "test:watch": "vitest",
+    "build": "tsup",
+    "prepublishOnly": "pnpm build"
+  },
+  "dependencies": {
+    "@zuno/sandbox": "workspace:*",
+    "@zuno/shared": "workspace:*",
+    "execa": "^9.5.0",
+    "neverthrow": "^8.1.0"
+  },
+  "devDependencies": {
+    "@zuno/tsconfig": "workspace:*",
+    "typescript": "^5.6.0",
+    "@zuno/build-config": "workspace:*",
+    "tsup": "^8.5.1"
+  },
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "publishConfig": {
+    "access": "restricted",
+    "main": "./dist/index.js",
+    "module": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      }
+    },
+    "registry": "https://npm.pkg.github.com"
+  }
+}

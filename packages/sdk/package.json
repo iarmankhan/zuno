@@ -1,0 +1,91 @@
+{
+  "name": "@zuno/sdk",
+  "version": "0.1.0",
+  "private": false,
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./agent-loop": "./src/agent-loop.ts",
+    "./storage": "./src/storage.ts",
+    "./sandbox": "./src/sandbox.ts",
+    "./skills": "./src/skills.ts",
+    "./memory": "./src/memory.ts",
+    "./stream": "./src/stream.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run --passWithNoTests",
+    "build": "tsup",
+    "prepublishOnly": "pnpm build"
+  },
+  "dependencies": {
+    "@zuno/agent-loop": "workspace:*",
+    "@zuno/ai-sdk-stream": "workspace:*",
+    "@zuno/memory": "workspace:*",
+    "@zuno/sandbox": "workspace:*",
+    "@zuno/sandbox-daytona": "workspace:*",
+    "@zuno/sandbox-direct-system": "workspace:*",
+    "@zuno/sandbox-local-docker": "workspace:*",
+    "@zuno/shared": "workspace:*",
+    "@zuno/skills": "workspace:*",
+    "@zuno/storage": "workspace:*",
+    "neverthrow": "^8.1.0"
+  },
+  "devDependencies": {
+    "@zuno/build-config": "workspace:*",
+    "@zuno/tsconfig": "workspace:*",
+    "tsup": "^8.5.1",
+    "typescript": "^5.6.0",
+    "vitest": "^3.0.0",
+    "ai": "^6.0.0"
+  },
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "publishConfig": {
+    "access": "restricted",
+    "main": "./dist/index.js",
+    "module": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./agent-loop": {
+        "types": "./dist/agent-loop.d.ts",
+        "import": "./dist/agent-loop.js"
+      },
+      "./storage": {
+        "types": "./dist/storage.d.ts",
+        "import": "./dist/storage.js"
+      },
+      "./sandbox": {
+        "types": "./dist/sandbox.d.ts",
+        "import": "./dist/sandbox.js"
+      },
+      "./skills": {
+        "types": "./dist/skills.d.ts",
+        "import": "./dist/skills.js"
+      },
+      "./memory": {
+        "types": "./dist/memory.d.ts",
+        "import": "./dist/memory.js"
+      },
+      "./stream": {
+        "types": "./dist/stream.d.ts",
+        "import": "./dist/stream.js"
+      }
+    },
+    "registry": "https://npm.pkg.github.com"
+  },
+  "peerDependencies": {
+    "ai": "^6.0.0"
+  }
+}

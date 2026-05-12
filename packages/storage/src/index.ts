@@ -1,3 +1,9 @@
 export * from './interface/index.js';
-export { createPostgresStorage } from './impl/postgres.js';
-export { applyMigrations } from './impl/migrate.js';
+export {
+  createPostgresStorage,
+  DEFAULT_SCHEMA,
+  assertValidSchemaName,
+  withSearchPath,
+  type PostgresStorageConfig,
+} from './impl/postgres.js';
+export { applyMigrations, runMigrations, type ApplyMigrationsConfig } from './impl/migrate.js';

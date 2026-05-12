@@ -98,7 +98,10 @@ export default tseslint.config(
         { type: 'plugin-iface', pattern: 'packages/{storage,sandbox,memory,skills}/src/interface/**' },
         { type: 'plugin-impl', pattern: 'packages/{storage,sandbox,memory,skills}/src/impl/**' },
         { type: 'plugin-impl', pattern: 'packages/sandbox-local-docker/**' },
-        { type: 'concrete', pattern: 'packages/{auth,observability}/**' },
+        { type: 'concrete', pattern: 'packages/{auth,observability,ai-sdk-stream}/**' },
+        // The SDK is the embedded entry point; it sits at the top of the
+        // dep graph and re-exports / wires everything below it.
+        { type: 'sdk', pattern: 'packages/sdk/**' },
         { type: 'app', pattern: 'apps/**' },
       ],
     },
@@ -112,8 +115,9 @@ export default tseslint.config(
             { from: 'agent-loop', allow: ['shared', 'plugin-iface'] },
             { from: 'plugin-iface', allow: ['shared'] },
             { from: 'plugin-impl', allow: ['shared', 'plugin-iface'] },
-            { from: 'concrete', allow: ['shared'] },
-            { from: 'app', allow: ['shared', 'plugin-iface', 'plugin-impl', 'concrete', 'agent-loop'] },
+            { from: 'concrete', allow: ['shared', 'plugin-iface'] },
+            { from: 'sdk', allow: ['shared', 'plugin-iface', 'plugin-impl', 'concrete', 'agent-loop'] },
+            { from: 'app', allow: ['shared', 'plugin-iface', 'plugin-impl', 'concrete', 'agent-loop', 'sdk'] },
           ],
         },
       ],
