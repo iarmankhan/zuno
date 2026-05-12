@@ -14,6 +14,16 @@ coverage/
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json.example
+.idea/
+
+# Python bytecode (benchmarks/ Harbor scripts)
+__pycache__/
+*.pyc
+
+# Eval runtime artifacts — captured transcripts and per-run diagnosis
+# files from `pnpm eval:*` are large, per-run, and not source.
+evals/results/
+evals/runs/*.diagnosis.md
 
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
@@ -25,3 +35,8 @@ infra/docker-compose.override.yml
 **/repro.ts
 **/repro-*.ts
 claude-response.md
+
+# Local-only docs (PRD, tech spec, milestone plans, handoffs, integration
+# notes). Kept on disk for context but not part of the public repo —
+# canonical product/contributor docs live in README.md and CONTRIBUTING.md.
+/docs/
