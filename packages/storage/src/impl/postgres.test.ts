@@ -20,7 +20,13 @@ describe('Postgres Storage', () => {
     // Seed the user/org rows the conformance fixtures expect. Migration
     // 0004 already inserts the dev sentinels (org=...002, user=...001);
     // these are the additional fixture UUIDs the conformance suites use.
-    const seedPool = new Pool({ connectionString });
+    // Zuno tables live under the `zuno` schema after applyMigrations.
+    // Bake search_path into this seed pool's URL so bare-named INSERTs
+    // find them. URL `options` is race-free; a `pool.on('connect')`
+    // listener fires async and can lose the first query.
+    const seedUrl = new URL(connectionString);
+    seedUrl.searchParams.set('options', `-c search_path="zuno",public`);
+    const seedPool = new Pool({ connectionString: seedUrl.toString() });
     try {
       await seedPool.query(
         `INSERT INTO "organization" ("id", "name", "slug", "createdAt")
@@ -61,7 +67,12 @@ describe('Postgres Storage', () => {
       return {
         storage,
         teardown: async () => {
-          const truncatePool = new Pool({ connectionString });
+          // Same search_path treatment as the seed pool — TRUNCATE is
+          // bare-named, so the pool needs `search_path=zuno,public` to
+          // resolve the tables.
+          const truncUrl = new URL(connectionString);
+          truncUrl.searchParams.set('options', `-c search_path="zuno",public`);
+          const truncatePool = new Pool({ connectionString: truncUrl.toString() });
           try {
             await truncatePool.query(
               'TRUNCATE agent_sessions, messages, tasks, events, workspaces, working_copies, user_memory_entries, org_memory_entries, org_memory_drafts, org_secrets, chat_thread_session_map CASCADE',

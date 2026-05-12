@@ -56,7 +56,7 @@ describe('POST/GET/DELETE /memory/org (#30 Layer 2a)', () => {
   });
 
   beforeEach(async () => {
-    const pool = new Pool({ connectionString });
+    const pool = new Pool({ connectionString: (() => { const u = new URL(connectionString); u.searchParams.set('options', '-c search_path="zuno",public'); return u.toString(); })() });
     try {
       await pool.query(
         'TRUNCATE agent_sessions, messages, tasks, events, workspaces, working_copies, user_memory_entries, org_memory_entries, org_memory_drafts, org_secrets CASCADE',
@@ -120,7 +120,7 @@ describe('POST/GET/DELETE /memory/org (#30 Layer 2a)', () => {
     // Audit field: created_by_user_id MUST be the admin actor's userId.
     // The public MemoryEntry shape doesn't expose this column, so check
     // it directly via SQL (it's the acceptance criterion for #30).
-    const auditPool = new Pool({ connectionString });
+    const auditPool = new Pool({ connectionString: (() => { const u = new URL(connectionString); u.searchParams.set('options', '-c search_path="zuno",public'); return u.toString(); })() });
     try {
       const audit = await auditPool.query<{ created_by_user_id: string | null }>(
         `SELECT created_by_user_id FROM org_memory_entries WHERE org_id = $1`,

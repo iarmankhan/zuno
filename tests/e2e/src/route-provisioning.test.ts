@@ -71,7 +71,7 @@ describe('POST /agent/runs — workspace provisioning (#22)', () => {
   });
 
   beforeEach(async () => {
-    const pool = new Pool({ connectionString });
+    const pool = new Pool({ connectionString: (() => { const u = new URL(connectionString); u.searchParams.set('options', '-c search_path="zuno",public'); return u.toString(); })() });
     try {
       await pool.query(
         'TRUNCATE agent_sessions, messages, tasks, events, workspaces, working_copies, user_memory_entries, org_memory_entries, org_memory_drafts CASCADE',

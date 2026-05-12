@@ -26,7 +26,12 @@ describe('builtin memory provider (Layer 1)', () => {
     container = await new PostgreSqlContainer('postgres:16-alpine').start();
     connectionString = container.getConnectionUri();
     await applyMigrations({ connectionString });
-    const pool = new Pool({ connectionString });
+    // Zuno tables live in the `zuno` schema after applyMigrations; the
+    // seed pool needs search_path on its URL so bare-named INSERTs find
+    // organization / user.
+    const seedUrl = new URL(connectionString);
+    seedUrl.searchParams.set('options', `-c search_path="zuno",public`);
+    const pool = new Pool({ connectionString: seedUrl.toString() });
     try {
       await pool.query(
         `INSERT INTO "organization" ("id", "name", "slug", "createdAt") VALUES ($1, 'Mem Org', 'mem-org', now()) ON CONFLICT DO NOTHING`,
@@ -46,7 +51,12 @@ describe('builtin memory provider (Layer 1)', () => {
   });
 
   beforeEach(async () => {
-    const pool = new Pool({ connectionString });
+    // Same search_path treatment as the seed pool — TRUNCATE is
+    // bare-named, so the pool needs `search_path=zuno,public` to
+    // resolve the memory tables (now under the `zuno` schema).
+    const truncUrl = new URL(connectionString);
+    truncUrl.searchParams.set('options', `-c search_path="zuno",public`);
+    const pool = new Pool({ connectionString: truncUrl.toString() });
     try {
       await pool.query('TRUNCATE user_memory_entries, org_memory_entries CASCADE');
     } finally {

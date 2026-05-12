@@ -7,7 +7,16 @@ export interface BetterAuthInstanceConfig {
   readonly secret: string;
   readonly baseURL: string;
   readonly databaseUrl: string;
+  /**
+   * Postgres schema housing Better Auth's tables. Must match the
+   * `schema` passed to `createPostgresStorage` — BA migrations land in
+   * the same per-consumer schema as the rest of the Zuno tables.
+   * Defaults to `'zuno'`.
+   */
+  readonly schema?: string;
 }
+
+const POSTGRES_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
 
 /**
  * Build the Better Auth instance for the api-gateway.
@@ -32,7 +41,20 @@ export interface BetterAuthInstanceConfig {
 export type BetterAuthInstance = ReturnType<typeof createBetterAuthInstance>;
 
 export function createBetterAuthInstance(config: BetterAuthInstanceConfig) {
-  const pool = new Pool({ connectionString: config.databaseUrl });
+  const schema = config.schema ?? 'zuno';
+  if (!POSTGRES_IDENT_RE.test(schema)) {
+    throw new Error(
+      `invalid schema name "${schema}": must match ${String(POSTGRES_IDENT_RE)} (Postgres unquoted-identifier shape)`,
+    );
+  }
+  // Bake `search_path` into the URL `options` parameter so Postgres
+  // applies it at connection-establish time (race-free vs. a
+  // `pool.on('connect')` listener). Better Auth's tables live in the
+  // consumer's Zuno schema via the storage migrations, so without
+  // this BA's queries would miss them entirely.
+  const url = new URL(config.databaseUrl);
+  url.searchParams.set('options', `-c search_path="${schema}",public`);
+  const pool = new Pool({ connectionString: url.toString() });
   const auth = betterAuth({
     database: pool,
     secret: config.secret,

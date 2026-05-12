@@ -68,6 +68,16 @@ export interface PostgresStorageConfig {
   readonly connectionString: string;
   readonly poolSize?: number;
   /**
+   * Postgres schema housing all Zuno tables. Defaults to `'zuno'`.
+   * Multiple Zuno consumers can share one Postgres database by picking
+   * different schema names (`'zuno'` and `'zuno_app2'`, say). Created
+   * by `applyMigrations`; every connection acquired from the pool
+   * routes bare-named SQL into this schema via the URL `options`
+   * parameter (`-c search_path=…`), so all SQL in this module stays
+   * bare-named.
+   */
+  readonly schema?: string;
+  /**
    * 32-byte AES-256-GCM key as a hex string (64 chars). Required when
    * org_secrets methods are exercised; storage methods that touch encrypted
    * data return `unavailable` when no key is configured. See
@@ -76,9 +86,44 @@ export interface PostgresStorageConfig {
   readonly secretEncryptionKey?: string;
 }
 
+const POSTGRES_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
+
+export const DEFAULT_SCHEMA = 'zuno';
+
+/**
+ * Validate a Postgres identifier we splice into SQL. Permits the standard
+ * unquoted-identifier shape (letter/underscore start, alnum + underscore
+ * body, ≤63 chars). We splice rather than parameterize because Postgres
+ * parameter placeholders aren't allowed in `SET search_path` /
+ * `CREATE SCHEMA` positions.
+ */
+export function assertValidSchemaName(schema: string): void {
+  if (!POSTGRES_IDENT_RE.test(schema)) {
+    throw new Error(
+      `invalid schema name "${schema}": must match ${String(POSTGRES_IDENT_RE)} (Postgres unquoted-identifier shape)`,
+    );
+  }
+}
+
+/**
+ * Splice `search_path` into the connection string's `options` parameter
+ * so every new connection from the pool resolves bare-named SQL into the
+ * Zuno schema first, with `public` as the fallback (for Better Auth
+ * tables or host-app tables that may live there). Setting it via the
+ * connection URL is race-free: Postgres applies it before the first
+ * query, unlike a `pool.on('connect')` listener which fires async.
+ */
+export function withSearchPath(connectionString: string, schema: string): string {
+  assertValidSchemaName(schema);
+  const url = new URL(connectionString);
+  url.searchParams.set('options', `-c search_path="${schema}",public`);
+  return url.toString();
+}
+
 export function createPostgresStorage(config: PostgresStorageConfig): Storage {
+  const schema = config.schema ?? DEFAULT_SCHEMA;
   const pool = new Pool({
-    connectionString: config.connectionString,
+    connectionString: withSearchPath(config.connectionString, schema),
     max: config.poolSize ?? 10,
   });
   const encryptionKey =

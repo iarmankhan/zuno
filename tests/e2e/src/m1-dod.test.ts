@@ -28,7 +28,7 @@ describe('M1 DoD smoke', () => {
   });
 
   async function freshStorage(): Promise<Storage> {
-    const truncatePool = new Pool({ connectionString });
+    const truncatePool = new Pool({ connectionString: (() => { const u = new URL(connectionString); u.searchParams.set('options', '-c search_path="zuno",public'); return u.toString(); })() });
     try {
       await truncatePool.query(
         'TRUNCATE agent_sessions, messages, tasks, events, workspaces, working_copies, user_memory_entries, org_memory_entries, org_memory_drafts CASCADE',

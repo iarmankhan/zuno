@@ -18,6 +18,7 @@ import {
 import type {
   Sandbox,
   SandboxError,
+  AttachWorkingCopyInput,
   CreateWorkingCopyInput,
   ProvisionWorkspaceInput,
   ProvisionedWorkspace,
@@ -56,6 +57,15 @@ function createSpyingSandbox(workspaceRoot: string, captured: CapturedEnv): Sand
       return ok({
         workingCopyId: brandWorkingCopyId('00000000-0000-7000-8000-000000000020'),
         sandboxRef: workspaceRoot,
+      });
+    },
+    attachWorkingCopy: async (
+      input: AttachWorkingCopyInput,
+    ): Promise<Result<ProvisionedWorkingCopy, SandboxError>> => {
+      captured.env = { ...(input.env ?? {}) };
+      return ok({
+        workingCopyId: brandWorkingCopyId('00000000-0000-7000-8000-000000000020'),
+        sandboxRef: input.sandboxRef,
       });
     },
   };
@@ -119,7 +129,7 @@ describe('SANDBOX_ENV_PASSTHROUGH is a strict allowlist (#47, exercised via #50 
   });
 
   beforeEach(async () => {
-    const pool = new Pool({ connectionString });
+    const pool = new Pool({ connectionString: (() => { const u = new URL(connectionString); u.searchParams.set('options', '-c search_path="zuno",public'); return u.toString(); })() });
     try {
       await pool.query(
         'TRUNCATE agent_sessions, messages, tasks, events, workspaces, working_copies, user_memory_entries, org_memory_entries, org_memory_drafts, org_secrets CASCADE',
