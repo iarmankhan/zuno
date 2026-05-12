@@ -1,73 +1,96 @@
 import { describe, expect, it } from 'vitest';
-import { formatEvent } from './event-formatter.js';
+import { formatChunk, newFormatterState, type ZunoUIMessageChunk } from './event-formatter.js';
 
-describe('formatEvent', () => {
-  it('renders message.completed with summary', () => {
-    const r = formatEvent({
-      kind: 'agent.message.completed',
-      payload: { messageId: 'm1', role: 'assistant', contentSummary: 'Inspecting tests.' },
-    });
-    expect(r?.line).toContain('Inspecting tests.');
-    expect(r?.terminal).toBeNull();
+describe('formatChunk', () => {
+  it('buffers text deltas across text-start/-delta/-end and emits one [msg] line', () => {
+    const state = newFormatterState();
+    expect(formatChunk(state, { type: 'text-start', id: 't1' })).toBeNull();
+    expect(formatChunk(state, { type: 'text-delta', id: 't1', delta: 'Inspecting' })).toBeNull();
+    expect(formatChunk(state, { type: 'text-delta', id: 't1', delta: ' tests.' })).toBeNull();
+    const ended = formatChunk(state, { type: 'text-end', id: 't1' });
+    expect(ended?.line).toBe('[msg] Inspecting tests.');
+    expect(ended?.terminal).toBeNull();
   });
 
-  it('renders tool.called with tool name and args summary', () => {
-    const r = formatEvent({
-      kind: 'agent.tool.called',
-      payload: { toolCallId: 'tc1', tool: 'glob', argsSummary: '{"pattern":"*.ts"}' },
+  it('drops empty text parts (tool-only turns)', () => {
+    const state = newFormatterState();
+    expect(formatChunk(state, { type: 'text-start', id: 't1' })).toBeNull();
+    expect(formatChunk(state, { type: 'text-end', id: 't1' })).toBeNull();
+  });
+
+  it('renders tool-input-available with name + structured input', () => {
+    const state = newFormatterState();
+    const r = formatChunk(state, {
+      type: 'tool-input-available',
+      toolCallId: 'tc1',
+      toolName: 'glob',
+      input: { pattern: '*.ts' },
     });
+    expect(r?.line).toContain('[tool]');
     expect(r?.line).toContain('glob');
     expect(r?.line).toContain('*.ts');
   });
 
-  it('renders tool.completed with status tag', () => {
-    const ok = formatEvent({
-      kind: 'agent.tool.completed',
-      payload: { toolCallId: 'tc1', status: 'ok', summary: '5 files' },
+  it('renders tool-output-available as [ok] with output', () => {
+    const state = newFormatterState();
+    const r = formatChunk(state, {
+      type: 'tool-output-available',
+      toolCallId: 'tc1',
+      output: '5 files',
     });
-    expect(ok?.line).toContain('[ok]');
-    expect(ok?.line).toContain('5 files');
-
-    const errR = formatEvent({
-      kind: 'agent.tool.completed',
-      payload: { toolCallId: 'tc1', status: 'error', summary: 'sandbox unavailable' },
-    });
-    expect(errR?.line).toContain('[err]');
+    expect(r?.line).toContain('[ok]');
+    expect(r?.line).toContain('5 files');
   });
 
-  it('renders run.completed as terminal', () => {
-    const r = formatEvent({
-      kind: 'agent.run.completed',
-      payload: { finalMessageId: 'm2', artifacts: [] },
+  it('renders tool-output-error as [err]', () => {
+    const state = newFormatterState();
+    const r = formatChunk(state, {
+      type: 'tool-output-error',
+      toolCallId: 'tc1',
+      errorText: 'sandbox unavailable',
     });
+    expect(r?.line).toContain('[err]');
+    expect(r?.line).toContain('sandbox unavailable');
+  });
+
+  it('renders finish as terminal=completed', () => {
+    const state = newFormatterState();
+    const r = formatChunk(state, { type: 'finish' });
     expect(r?.terminal).toBe('completed');
   });
 
-  it('renders run.failed as terminal with reason', () => {
-    const r = formatEvent({
-      kind: 'agent.run.failed',
-      payload: { reason: 'budget_exhausted', retryEligible: false },
-    });
+  it('renders error chunk as terminal=failed with errorText', () => {
+    const state = newFormatterState();
+    const r = formatChunk(state, { type: 'error', errorText: 'budget_exhausted' });
     expect(r?.terminal).toBe('failed');
     expect(r?.line).toContain('budget_exhausted');
   });
 
-  it('renders cost_update with token counts', () => {
-    const r = formatEvent({
-      kind: 'agent.run.cost_update',
-      payload: { totalUsd: 0, tokensIn: 1500, tokensOut: 200, sandboxSeconds: 0 },
-    });
+  it('renders data-zuno-cost-update with token counts', () => {
+    const state = newFormatterState();
+    const chunk: ZunoUIMessageChunk = {
+      type: 'data-zuno-cost-update',
+      data: { totalUsd: 0, tokensIn: 1500, tokensOut: 200, sandboxSeconds: 0 },
+    };
+    const r = formatChunk(state, chunk);
     expect(r?.line).toContain('1500');
     expect(r?.line).toContain('200');
   });
 
-  it('returns null for unknown event kinds', () => {
-    expect(formatEvent({ kind: 'agent.unknown.event', payload: {} })).toBeNull();
+  it('renders data-zuno-warning as [warn]', () => {
+    const state = newFormatterState();
+    const chunk: ZunoUIMessageChunk = {
+      type: 'data-zuno-warning',
+      data: { reason: 'slow_provider', retryEligible: true },
+    };
+    const r = formatChunk(state, chunk);
+    expect(r?.line).toContain('[warn]');
+    expect(r?.line).toContain('slow_provider');
   });
 
-  it('handles malformed payloads without throwing', () => {
-    const r = formatEvent({ kind: 'agent.tool.called', payload: null });
-    expect(r).not.toBeNull();
-    expect(r?.line).toContain('tool');
+  it('returns null for framing/unknown chunks', () => {
+    const state = newFormatterState();
+    expect(formatChunk(state, { type: 'finish-step' })).toBeNull();
+    expect(formatChunk(state, { type: 'abort' })).toBeNull();
   });
 });

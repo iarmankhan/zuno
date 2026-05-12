@@ -1,7 +1,7 @@
 #!/usr/bin/env tsx
 import { parseArgv, HELP_TEXT, type ParsedCommand } from './argv.js';
 import { ZunoClient } from './client.js';
-import { formatEvent } from './event-formatter.js';
+import { formatChunk, newFormatterState } from './event-formatter.js';
 
 const DEFAULT_BASE_URL = 'http://localhost:8080';
 
@@ -68,8 +68,9 @@ async function dispatch(cmd: ParsedCommand, client: ZunoClient): Promise<number>
 }
 
 async function tail(client: ZunoClient, sessionId: string, after: number | null): Promise<number> {
-  for await (const sse of client.streamEvents(sessionId, after)) {
-    const formatted = formatEvent({ kind: sse.event, payload: sse.data });
+  const state = newFormatterState();
+  for await (const chunk of client.streamEvents(sessionId, after)) {
+    const formatted = formatChunk(state, chunk);
     if (formatted === null) continue;
     process.stdout.write(`${formatted.line}\n`);
     if (formatted.terminal !== null) {

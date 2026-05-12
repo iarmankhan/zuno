@@ -125,7 +125,7 @@ describe('renderEvent — agent event → thread post mapping', () => {
   it('agent.turn.started → typing (re-asserts the indicator each turn)', () => {
     const ev: AgentEvent = { kind: 'agent.turn.started', payload: { turnIndex: 3 } };
     expect(renderEvent(ev)).toEqual<ThreadPost>({ kind: 'typing' });
-    expect(renderEvent(ev, 'quiet')).toBeNull();
+    expect(renderEvent(ev, 'quiet')).toEqual<ThreadPost>({ kind: 'typing' });
   });
 
   it('agent.tool.called for bash → tool_called text post; other tools stay silent', () => {
@@ -157,7 +157,7 @@ describe('renderEvent — agent event → thread post mapping', () => {
     void userId;
     void sessionId;
     const skipKinds: AgentEvent[] = [
-      { kind: 'agent.message.token', payload: { turnIndex: 0, delta: 'hi' } },
+      { kind: 'agent.message.token', payload: { turnIndex: 0, textPartId: 't1', delta: 'hi' } },
       {
         kind: 'agent.run.cost_update',
         payload: { totalUsd: 0, tokensIn: 1, tokensOut: 1, sandboxSeconds: 0 },

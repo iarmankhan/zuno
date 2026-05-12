@@ -1,3 +1,4 @@
+import type { ZunoUIMessageChunk } from './event-formatter.js';
 import { parseSSE } from './sse.js';
 
 export interface ZunoClientConfig {
@@ -50,10 +51,16 @@ export class ZunoClient {
     return readRuns(body);
   }
 
+  /**
+   * Stream `/agent/runs/:id/events` as AI SDK v6 UIMessage chunks. The
+   * server emits one `data: <UIMessageChunk JSON>` SSE frame per chunk
+   * and terminates with `data: [DONE]`; the SSE `event:` and `id:`
+   * fields are unused by the v6 protocol and are ignored here.
+   */
   async *streamEvents(
     sessionId: string,
     after: number | null,
-  ): AsyncGenerator<{ readonly event: string; readonly data: unknown; readonly id: string | null }> {
+  ): AsyncGenerator<ZunoUIMessageChunk> {
     const url = new URL(`${this.cfg.baseUrl}/agent/runs/${sessionId}/events`);
     if (after !== null) url.searchParams.set('after', String(after));
     const r = await fetch(url, { headers: this.headers({ accept: 'text/event-stream' }) });
@@ -63,13 +70,9 @@ export class ZunoClient {
     const reader = r.body.getReader();
     try {
       for await (const msg of parseSSE(reader)) {
-        let parsed: unknown = null;
-        try {
-          parsed = JSON.parse(msg.data);
-        } catch {
-          parsed = msg.data;
-        }
-        yield { event: msg.event, data: parsed, id: msg.id };
+        if (msg.data === '[DONE]') return;
+        const chunk = parseChunk(msg.data);
+        if (chunk !== null) yield chunk;
       }
     } finally {
       reader.releaseLock();
@@ -124,4 +127,21 @@ function readField(o: unknown, key: string): unknown {
 function readString(o: unknown, key: string): string | null {
   const v = readField(o, key);
   return typeof v === 'string' ? v : null;
+}
+
+function isChunk(x: unknown): x is ZunoUIMessageChunk {
+  // The gateway is the only producer of this stream and it's covered by
+  // wire-shape + readUIMessageStream cross-validation tests; a structural
+  // discriminator check is sufficient for a CLI consumer.
+  if (x === null || typeof x !== 'object') return false;
+  return typeof readField(x, 'type') === 'string';
+}
+
+function parseChunk(s: string): ZunoUIMessageChunk | null {
+  try {
+    const parsed: unknown = JSON.parse(s);
+    return isChunk(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
 }

@@ -12,11 +12,14 @@ import {
   memoryEntryId as brandMemoryEntryId,
   orgId,
   sessionId as brandSessionId,
+  type OrgId,
+  type SessionId,
   userId,
 } from '@zuno/shared';
 import type { Sandbox } from '@zuno/sandbox/interface';
 import type { Storage } from '@zuno/storage/interface';
 import type { SandboxEnvPolicy } from './compose.js';
+import { streamUIMessageWire, UI_MESSAGE_STREAM_HEADERS } from '@zuno/ai-sdk-stream';
 
 // `.strict()` so any stray field — like the old `repoUrl` / `defaultBranch`
 // from the walked-back design — fails closed with a clear error rather than
@@ -25,6 +28,12 @@ const CreateRunRequest = z
   .object({
     prompt: z.string().min(1),
     iterationBudget: z.number().int().positive().max(5000).optional(),
+    attachedEnvironment: z
+      .object({
+        kind: z.literal('direct-system'),
+        sandboxRef: z.string().min(1),
+      })
+      .optional(),
   })
   .strict();
 
@@ -67,6 +76,7 @@ export interface RouteDeps {
   readonly sandbox: Sandbox;
   readonly sandboxEnvPolicy: SandboxEnvPolicy;
   readonly authCfg: AuthCfg;
+  readonly runLifecycleJanitor?: () => Promise<void>;
   /**
    * Source of host env values eligible for passthrough. Defaults to
    * `process.env`; overridable in tests so an integration suite can prove
@@ -137,11 +147,25 @@ export function buildRoutes(deps: RouteDeps): Hono {
     if (!created.isOk()) return c.json({ error: 'storage_failed', reason: JSON.stringify(created.error) }, 500);
     const session = created.value;
 
+    if (parsed.data.attachedEnvironment !== undefined) {
+      const attached = await bindAttachedEnvironment({
+        storage: deps.storage,
+        sandbox: deps.sandbox,
+        sandboxEnvPolicy: deps.sandboxEnvPolicy,
+        orgId: auth.orgId,
+        sessionId: session.id,
+        attached: parsed.data.attachedEnvironment,
+        ...(deps.hostEnv !== undefined ? { hostEnv: deps.hostEnv } : {}),
+      });
+      if (!attached.ok) return c.json({ error: attached.kind, reason: attached.reason }, attached.status);
+    }
+
     // Lazy provisioning (#50). Sessions start in workspace_state='none'
     // with NO sandbox attached; the agent loop's dispatchTool spins one
     // up on first sandbox-touching tool call (bash/read/write/edit/
     // glob/fetch). Pure-LLM turns ("hello", reasoning, …) never pay
-    // sandbox cost.
+    // sandbox cost. Attached environments are the exception: they bind
+    // a working copy immediately from caller-supplied execution state.
     const appended = await deps.storage.appendMessage({
       sessionId: session.id,
       role: 'user',
@@ -206,19 +230,12 @@ export function buildRoutes(deps: RouteDeps): Hono {
         : undefined;
 
     return stream(c, async (s) => {
-      c.header('Content-Type', 'text/event-stream');
-      c.header('Cache-Control', 'no-cache');
-      c.header('Connection', 'keep-alive');
+      for (const [k, v] of Object.entries(UI_MESSAGE_STREAM_HEADERS)) {
+        c.header(k, v);
+      }
       const iter = deps.storage.subscribeEvents(sid, after);
-      for await (const row of iter) {
-        const lines = [
-          `id: ${String(row.sequence)}`,
-          `event: ${row.event.kind}`,
-          `data: ${JSON.stringify(row.event.payload)}`,
-          '',
-          '',
-        ].join('\n');
-        await s.write(lines);
+      for await (const frame of streamUIMessageWire(iter)) {
+        await s.write(frame);
       }
     });
   });
@@ -382,7 +399,10 @@ export function buildRoutes(deps: RouteDeps): Hono {
     const internal = c.req.header('x-zuno-internal-token');
     const r = verifyInternalToken(internal ?? null, { internalToken: deps.authCfg.internalToken });
     if (!r.isOk()) return c.json({ error: r.error.kind }, 401);
-    return c.json({ ok: true, message: 'cron tick — schedule polling lands in M2' });
+    if (deps.runLifecycleJanitor !== undefined) {
+      await deps.runLifecycleJanitor();
+    }
+    return c.json({ ok: true });
   });
 
   // Helpers used by tests so they can construct typed branded ids without
@@ -398,6 +418,116 @@ export function buildRoutes(deps: RouteDeps): Hono {
 // spins one up the first time the agent calls a sandbox-touching tool.
 // `RouteDeps.sandboxEnvPolicy` + `RouteDeps.hostEnv` are forwarded into
 // `createAgentLoop({ sandboxEnvPolicy, hostEnv, ... })` instead.
+
+type AttachedEnvironmentInput = NonNullable<z.infer<typeof CreateRunRequest>['attachedEnvironment']>;
+
+async function bindAttachedEnvironment(args: {
+  readonly storage: Storage;
+  readonly sandbox: Sandbox;
+  readonly sandboxEnvPolicy: SandboxEnvPolicy;
+  readonly hostEnv?: Readonly<Record<string, string | undefined>>;
+  readonly orgId: OrgId;
+  readonly sessionId: SessionId;
+  readonly attached: AttachedEnvironmentInput;
+}): Promise<
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly kind: 'invalid_input' | 'storage_failed' | 'sandbox_failed';
+      readonly reason: string;
+      readonly status: 400 | 500;
+    }
+> {
+  const workspace = await args.storage.upsertWorkspace({
+    orgId: args.orgId,
+    sandboxKind: attachedWorkspaceKind(args.attached.kind, args.sessionId),
+    sandboxRef: args.attached.sandboxRef,
+    status: 'ready',
+  });
+  if (!workspace.isOk()) {
+    return { ok: false, kind: 'storage_failed', reason: JSON.stringify(workspace.error), status: 500 };
+  }
+
+  const env = await buildSandboxEnv(args.storage, args.orgId, args.sandboxEnvPolicy, args.hostEnv);
+  if (!env.ok) return { ok: false, kind: 'storage_failed', reason: env.reason, status: 500 };
+
+  const attached = await args.sandbox.attachWorkingCopy({
+    workspaceId: workspace.value.id,
+    sessionId: args.sessionId,
+    sandboxRef: args.attached.sandboxRef,
+    branchName: deriveBranchName(args.sessionId),
+    env: env.env,
+  });
+  if (!attached.isOk()) {
+    return {
+      ok: false,
+      kind: attached.error.kind === 'unsupported_operation' ? 'invalid_input' : 'sandbox_failed',
+      reason: `${attached.error.kind}: ${attached.error.reason}`,
+      status: attached.error.kind === 'unsupported_operation' ? 400 : 500,
+    };
+  }
+
+  const wcRow = await args.storage.createWorkingCopy({
+    id: attached.value.workingCopyId,
+    workspaceId: workspace.value.id,
+    sessionId: args.sessionId,
+    sandboxRef: attached.value.sandboxRef,
+    branchName: deriveBranchName(args.sessionId),
+  });
+  if (!wcRow.isOk()) {
+    return { ok: false, kind: 'storage_failed', reason: JSON.stringify(wcRow.error), status: 500 };
+  }
+
+  const linked = await args.storage.setSessionWorkspace(
+    args.sessionId,
+    workspace.value.id,
+    attached.value.workingCopyId,
+  );
+  if (!linked.isOk()) {
+    return { ok: false, kind: 'storage_failed', reason: JSON.stringify(linked.error), status: 500 };
+  }
+  const state = await args.storage.setWorkspaceState(
+    args.sessionId,
+    'active',
+    null,
+    attached.value.workingCopyId,
+  );
+  if (!state.isOk()) {
+    return { ok: false, kind: 'storage_failed', reason: JSON.stringify(state.error), status: 500 };
+  }
+  return { ok: true };
+}
+
+async function buildSandboxEnv(
+  storage: Storage,
+  orgIdValue: OrgId,
+  sandboxEnvPolicy: SandboxEnvPolicy,
+  hostEnv?: Readonly<Record<string, string | undefined>>,
+): Promise<
+  | { readonly ok: true; readonly env: Readonly<Record<string, string>> }
+  | { readonly ok: false; readonly reason: string }
+> {
+  const source = hostEnv ?? process.env;
+  const passthrough: Record<string, string> = {};
+  for (const name of sandboxEnvPolicy.passthroughNames) {
+    const value = source[name];
+    if (typeof value === 'string') passthrough[name] = value;
+  }
+  const secrets = await storage.getOrgSecrets(orgIdValue);
+  if (!secrets.isOk()) {
+    if (secrets.error.kind === 'unavailable') return { ok: true, env: passthrough };
+    return { ok: false, reason: `getOrgSecrets failed: ${JSON.stringify(secrets.error)}` };
+  }
+  return { ok: true, env: { ...passthrough, ...secrets.value } };
+}
+
+function deriveBranchName(sessionId: SessionId): string {
+  return `agent/zuno-${String(sessionId).slice(0, 8)}`;
+}
+
+function attachedWorkspaceKind(kind: AttachedEnvironmentInput['kind'], sessionId: SessionId): string {
+  return `attached:${kind}:${String(sessionId).slice(0, 8)}`;
+}
 
 interface AdminGuardError {
   readonly ok: false;

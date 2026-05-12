@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@zuno/shared": "workspace:*",
+    "ai": "6.0.168",
     "zod": "^3.23.0"
   },
   "devDependencies": {

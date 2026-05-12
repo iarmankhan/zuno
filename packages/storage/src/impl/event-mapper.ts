@@ -39,15 +39,27 @@ export const AgentEventSchema = z.discriminatedUnion('kind', [
     payload: z.object({ turnIndex: z.number().int().nonnegative() }),
   }),
   z.object({
+    kind: z.literal('agent.message.text_start'),
+    payload: z.object({ turnIndex: z.number().int().nonnegative(), textPartId: z.string() }),
+  }),
+  z.object({
     kind: z.literal('agent.message.token'),
-    payload: z.object({ turnIndex: z.number().int().nonnegative(), delta: z.string() }),
+    payload: z.object({
+      turnIndex: z.number().int().nonnegative(),
+      textPartId: z.string(),
+      delta: z.string(),
+    }),
+  }),
+  z.object({
+    kind: z.literal('agent.message.text_end'),
+    payload: z.object({ turnIndex: z.number().int().nonnegative(), textPartId: z.string() }),
   }),
   z.object({
     kind: z.literal('agent.message.completed'),
     payload: z.object({
       messageId: z.string(),
       role: z.literal('assistant'),
-      contentSummary: z.string(),
+      text: z.string(),
     }),
   }),
   z.object({
@@ -56,6 +68,7 @@ export const AgentEventSchema = z.discriminatedUnion('kind', [
       toolCallId: z.string(),
       tool: z.string(),
       argsSummary: z.string(),
+      input: z.unknown().optional(),
     }),
   }),
   z.object({
@@ -64,6 +77,7 @@ export const AgentEventSchema = z.discriminatedUnion('kind', [
       toolCallId: z.string(),
       status: z.enum(['ok', 'error']),
       summary: z.string(),
+      output: z.unknown().optional(),
     }),
   }),
   z.object({
@@ -173,10 +187,24 @@ function toAgentEvent(e: ZodAgentEvent): AgentEvent {
       };
     case 'agent.turn.started':
       return { kind: 'agent.turn.started', payload: { turnIndex: e.payload.turnIndex } };
+    case 'agent.message.text_start':
+      return {
+        kind: 'agent.message.text_start',
+        payload: { turnIndex: e.payload.turnIndex, textPartId: e.payload.textPartId },
+      };
     case 'agent.message.token':
       return {
         kind: 'agent.message.token',
-        payload: { turnIndex: e.payload.turnIndex, delta: e.payload.delta },
+        payload: {
+          turnIndex: e.payload.turnIndex,
+          textPartId: e.payload.textPartId,
+          delta: e.payload.delta,
+        },
+      };
+    case 'agent.message.text_end':
+      return {
+        kind: 'agent.message.text_end',
+        payload: { turnIndex: e.payload.turnIndex, textPartId: e.payload.textPartId },
       };
     case 'agent.message.completed':
       return {
@@ -184,7 +212,7 @@ function toAgentEvent(e: ZodAgentEvent): AgentEvent {
         payload: {
           messageId: messageId(e.payload.messageId),
           role: 'assistant',
-          contentSummary: e.payload.contentSummary,
+          text: e.payload.text,
         },
       };
     case 'agent.tool.called':
@@ -194,6 +222,7 @@ function toAgentEvent(e: ZodAgentEvent): AgentEvent {
           toolCallId: e.payload.toolCallId,
           tool: e.payload.tool,
           argsSummary: e.payload.argsSummary,
+          ...(e.payload.input !== undefined ? { input: e.payload.input } : {}),
         },
       };
     case 'agent.tool.completed':
@@ -203,6 +232,7 @@ function toAgentEvent(e: ZodAgentEvent): AgentEvent {
           toolCallId: e.payload.toolCallId,
           status: e.payload.status,
           summary: e.payload.summary,
+          ...(e.payload.output !== undefined ? { output: e.payload.output } : {}),
         },
       };
     case 'agent.subagent.dispatched':

@@ -1,57 +1,102 @@
+import type { InferUIMessageChunk, UIMessage } from 'ai';
+import type { ZunoDataParts, ZunoFinishMetadata, ZunoStartMetadata } from '@zuno/shared';
+
+type ZunoMetadata = ZunoStartMetadata | ZunoFinishMetadata | undefined;
+type ZunoUIMessage = UIMessage<ZunoMetadata, ZunoDataParts>;
+export type ZunoUIMessageChunk = InferUIMessageChunk<ZunoUIMessage>;
+
 /**
- * Render an SSE-decoded AgentEvent as a human-readable line for the CLI.
- * Returns null when the event should be silently consumed (e.g. cost updates
- * during streaming, which we summarize at the end instead).
+ * Render an AI SDK v6 UIMessage stream chunk as a human-readable line
+ * for the CLI tail. Returns null when the chunk is internal framing
+ * (text-start/end, finish-step, etc.) and shouldn't produce output.
+ *
+ * Stateful — text-delta chunks are buffered between text-start and
+ * text-end so the CLI emits one [msg] line per assistant text part
+ * (matching the pre-v6 visual output instead of streaming character
+ * by character).
  */
 export interface FormattedEvent {
   readonly line: string;
   readonly terminal: 'completed' | 'failed' | null;
 }
 
-interface SSEEvent {
-  readonly kind: string;
-  readonly payload: unknown;
+export interface FormatterState {
+  readonly textBuffers: Map<string, string>;
+  readonly toolNames: Map<string, string>;
 }
 
-export function formatEvent(evt: SSEEvent): FormattedEvent | null {
-  switch (evt.kind) {
-    case 'agent.run.created':
+export function newFormatterState(): FormatterState {
+  return { textBuffers: new Map(), toolNames: new Map() };
+}
+
+export function formatChunk(
+  state: FormatterState,
+  chunk: ZunoUIMessageChunk,
+): FormattedEvent | null {
+  switch (chunk.type) {
+    case 'start':
       return { line: dim('▸ run created'), terminal: null };
-    case 'agent.turn.started': {
-      const turnIndex = readNumber(evt.payload, 'turnIndex');
-      return { line: dim(`▸ turn ${String(turnIndex)} started`), terminal: null };
+
+    case 'start-step':
+      return { line: dim('▸ turn started'), terminal: null };
+
+    case 'text-start':
+      state.textBuffers.set(chunk.id, '');
+      return null;
+
+    case 'text-delta':
+      state.textBuffers.set(
+        chunk.id,
+        (state.textBuffers.get(chunk.id) ?? '') + chunk.delta,
+      );
+      return null;
+
+    case 'text-end': {
+      const text = state.textBuffers.get(chunk.id) ?? '';
+      state.textBuffers.delete(chunk.id);
+      if (text.trim().length === 0) return null;
+      return { line: `${prefix('msg')} ${text}`, terminal: null };
     }
-    case 'agent.message.completed': {
-      const summary = readString(evt.payload, 'contentSummary');
-      return { line: `${prefix('msg')} ${summary}`, terminal: null };
+
+    case 'tool-input-available': {
+      state.toolNames.set(chunk.toolCallId, chunk.toolName);
+      const args = formatJsonish(chunk.input);
+      return { line: `${prefix('tool')} ${chunk.toolName} ${dim(args)}`, terminal: null };
     }
-    case 'agent.tool.called': {
-      const tool = readString(evt.payload, 'tool');
-      const args = readString(evt.payload, 'argsSummary');
-      return { line: `${prefix('tool')} ${tool} ${dim(args)}`, terminal: null };
+
+    case 'tool-output-available': {
+      state.toolNames.delete(chunk.toolCallId);
+      return {
+        line: `${prefix('ok')} ${formatJsonish(chunk.output)}`,
+        terminal: null,
+      };
     }
-    case 'agent.tool.completed': {
-      const status = readString(evt.payload, 'status');
-      const summary = readString(evt.payload, 'summary');
-      const tag = status === 'ok' ? prefix('ok') : prefix('err');
-      return { line: `${tag} ${summary}`, terminal: null };
-    }
-    case 'agent.run.cost_update': {
-      const tokensIn = readNumber(evt.payload, 'tokensIn');
-      const tokensOut = readNumber(evt.payload, 'tokensOut');
-      return { line: dim(`▸ ${String(tokensIn)} in / ${String(tokensOut)} out tokens`), terminal: null };
-    }
-    case 'agent.run.warning': {
-      const reason = readString(evt.payload, 'reason');
-      return { line: `${prefix('warn')} ${reason}`, terminal: null };
-    }
-    case 'agent.run.completed':
+
+    case 'tool-output-error':
+      state.toolNames.delete(chunk.toolCallId);
+      return { line: `${prefix('err')} ${chunk.errorText}`, terminal: null };
+
+    case 'data-zuno-cost-update':
+      return {
+        line: dim(
+          `▸ ${String(chunk.data.tokensIn)} in / ${String(chunk.data.tokensOut)} out tokens`,
+        ),
+        terminal: null,
+      };
+
+    case 'data-zuno-warning':
+      return { line: `${prefix('warn')} ${chunk.data.reason}`, terminal: null };
+
+    case 'finish':
       return { line: `${prefix('done')} session completed`, terminal: 'completed' };
-    case 'agent.run.failed': {
-      const reason = readString(evt.payload, 'reason');
-      return { line: `${prefix('fail')} ${reason}`, terminal: 'failed' };
-    }
+
+    case 'error':
+      return { line: `${prefix('fail')} ${chunk.errorText}`, terminal: 'failed' };
+
     default:
+      // text-end framing edge cases, finish-step, abort, message-metadata,
+      // reasoning-*, source-*, file, tool-input-start/delta, and other
+      // data-zuno-* parts: silent at the CLI surface.
       return null;
   }
 }
@@ -64,19 +109,12 @@ function dim(s: string): string {
   return s;
 }
 
-function readField(p: unknown, key: string): unknown {
-  if (p === null || typeof p !== 'object') return undefined;
-  return Object.prototype.hasOwnProperty.call(p, key)
-    ? Reflect.get(p, key)
-    : undefined;
-}
-
-function readString(p: unknown, key: string): string {
-  const v = readField(p, key);
-  return typeof v === 'string' ? v : '';
-}
-
-function readNumber(p: unknown, key: string): number {
-  const v = readField(p, key);
-  return typeof v === 'number' ? v : 0;
+function formatJsonish(v: unknown): string {
+  if (typeof v === 'string') return v.length > 240 ? v.slice(0, 237) + '...' : v;
+  try {
+    const s = JSON.stringify(v);
+    return s.length > 240 ? s.slice(0, 237) + '...' : s;
+  } catch {
+    return '<unserializable>';
+  }
 }

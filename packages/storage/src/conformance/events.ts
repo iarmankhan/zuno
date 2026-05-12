@@ -150,7 +150,7 @@ export function runEventsConformance(factory: ConformanceFactory): void {
       const sid = await fixtureSession();
       const events: AgentEvent[] = [
         { kind: 'agent.turn.started', payload: { turnIndex: 7 } },
-        { kind: 'agent.message.token', payload: { turnIndex: 7, delta: 'hello' } },
+        { kind: 'agent.message.token', payload: { turnIndex: 7, textPartId: 't1', delta: 'hello' } },
         {
           kind: 'agent.tool.called',
           payload: { toolCallId: 'tc_1', tool: 'read', argsSummary: '{path:foo}' },

@@ -24,20 +24,38 @@ export type AgentEvent =
     }
   | { readonly kind: 'agent.turn.started'; readonly payload: { readonly turnIndex: number } }
   | {
+      readonly kind: 'agent.message.text_start';
+      readonly payload: { readonly turnIndex: number; readonly textPartId: string };
+    }
+  | {
       readonly kind: 'agent.message.token';
-      readonly payload: { readonly turnIndex: number; readonly delta: string };
+      readonly payload: { readonly turnIndex: number; readonly textPartId: string; readonly delta: string };
+    }
+  | {
+      readonly kind: 'agent.message.text_end';
+      readonly payload: { readonly turnIndex: number; readonly textPartId: string };
     }
   | {
       readonly kind: 'agent.message.completed';
-      readonly payload: { readonly messageId: MessageId; readonly role: 'assistant'; readonly contentSummary: string };
+      readonly payload: { readonly messageId: MessageId; readonly role: 'assistant'; readonly text: string };
     }
   | {
       readonly kind: 'agent.tool.called';
-      readonly payload: { readonly toolCallId: string; readonly tool: string; readonly argsSummary: string };
+      readonly payload: {
+        readonly toolCallId: string;
+        readonly tool: string;
+        readonly argsSummary: string;
+        readonly input?: unknown;
+      };
     }
   | {
       readonly kind: 'agent.tool.completed';
-      readonly payload: { readonly toolCallId: string; readonly status: 'ok' | 'error'; readonly summary: string };
+      readonly payload: {
+        readonly toolCallId: string;
+        readonly status: 'ok' | 'error';
+        readonly summary: string;
+        readonly output?: unknown;
+      };
     }
   | {
       readonly kind: 'agent.subagent.dispatched';

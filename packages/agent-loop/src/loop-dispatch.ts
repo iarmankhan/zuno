@@ -31,6 +31,7 @@ const SANDBOX_TOOLS: ReadonlySet<string> = new Set([
   'read',
   'write',
   'edit',
+  'grep',
   'bash',
   'fetch',
   'glob',
@@ -69,6 +70,7 @@ export async function dispatchAndPersistToolCalls(args: {
         toolCallId: tc.toolCallId,
         tool: tc.toolName,
         argsSummary: summarizeArgs(tc.args),
+        input: tc.args,
       },
     };
     await args.storage.appendEvent({ sessionId: args.sessionId, event: tcEvent });
@@ -112,13 +114,37 @@ export async function dispatchAndPersistToolCalls(args: {
     } else {
       result = { error: dispatched.result.error };
       status = 'error';
+      // Surface tool failures in stdout so operators don't have to grep
+      // the events table to see why a turn went sideways. The error
+      // already lands in storage via agent.tool.completed below; this is
+      // the live-tail companion.
+      const e = dispatched.result.error;
+      console.warn(
+        `[zuno/agent-loop] tool-failed session=${String(args.sessionId)} tool=${tc.toolName} ` +
+          `reason=${e.reason} retryable=${String(e.retryable)} args=${summarizeArgs(tc.args)}`,
+      );
+      // Self-heal stale WC references. The sandbox vendor (or our
+      // in-process Map after a gateway restart) reports the WC as
+      // unknown — flip workspace_state to 'destroyed' + clear the WC
+      // ref so the next turn's lazy-provision callback creates a fresh
+      // sandbox. Without this the session stays pinned to a dead WC
+      // and every subsequent tool call returns the same error.
+      if (e.reason.startsWith('not_provisioned:')) {
+        await args.storage.setWorkspaceState(args.sessionId, 'destroyed', null, null);
+        liveCtx = { ...liveCtx, workingCopyId: null };
+      }
     }
     parts = partsAfterToolResult(parts, tc.toolCallId, result);
     await args.storage.updateMessageParts(args.messageId, parts);
 
     const completed: AgentEvent = {
       kind: 'agent.tool.completed',
-      payload: { toolCallId: tc.toolCallId, status, summary: summarizeResult(result) },
+      payload: {
+        toolCallId: tc.toolCallId,
+        status,
+        summary: summarizeResult(result),
+        ...(status === 'ok' ? { output: result } : {}),
+      },
     };
     await args.storage.appendEvent({ sessionId: args.sessionId, event: completed });
 

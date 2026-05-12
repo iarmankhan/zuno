@@ -98,6 +98,8 @@ export interface BridgeArgs {
   readonly after?: EventSequence;
   /** Optional logger for transient post failures. Defaults to no-op. */
   readonly logger?: { warn: (msg: string) => void };
+  /** Optional per-event hook for caller-owned side effects like cleanup. */
+  readonly onEventProcessed?: (row: EventRow) => Promise<void> | void;
 }
 
 /**
@@ -111,11 +113,19 @@ export async function bridgeAgentEventsToThread(args: BridgeArgs): Promise<void>
   const logger = args.logger ?? { warn: () => undefined };
   for await (const row of args.storage.subscribeEvents(args.sessionId, args.after)) {
     const out = renderEventToPost(row, args.verbosity);
-    if (out === null) continue;
-    try {
-      await args.post(out);
-    } catch (e) {
-      logger.warn(`bridgeAgentEventsToThread: post failed: ${stringifyError(e)}`);
+    if (out !== null) {
+      try {
+        await args.post(out);
+      } catch (e) {
+        logger.warn(`bridgeAgentEventsToThread: post failed: ${stringifyError(e)}`);
+      }
+    }
+    if (args.onEventProcessed !== undefined) {
+      try {
+        await args.onEventProcessed(row);
+      } catch (e) {
+        logger.warn(`bridgeAgentEventsToThread: onEventProcessed failed: ${stringifyError(e)}`);
+      }
     }
   }
 }
@@ -132,6 +142,8 @@ export function renderEventToPost(row: EventRow, verbosity: ChatBotVerbosity): T
 export function renderEvent(event: AgentEvent, verbosity: ChatBotVerbosity = 'verbose'): ThreadPost | null {
   if (verbosity === 'quiet') {
     switch (event.kind) {
+      case 'agent.turn.started':
+        return { kind: 'typing' };
       case 'agent.message.completed':
         // v6 emits one assistant message per LLM-call cycle. Tool-call-only
         // turns have empty text — Slack rejects empty `chat.postMessage`
@@ -202,7 +214,9 @@ export function renderEvent(event: AgentEvent, verbosity: ChatBotVerbosity = 've
     // dispatch, run.warning, run.split, run.created). The dashboard
     // surfaces them; the chat thread doesn't.
     case 'agent.run.created':
+    case 'agent.message.text_start':
     case 'agent.message.token':
+    case 'agent.message.text_end':
     case 'agent.subagent.dispatched':
     case 'agent.subagent.completed':
     case 'agent.run.waiting_on_children':

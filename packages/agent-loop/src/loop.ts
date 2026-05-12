@@ -233,8 +233,31 @@ export function createAgentLoop(deps: AgentLoopDeps): AgentLoop {
         pendingToolCalls = [];
         try {
           for await (const part of modelResult.fullStream) {
-            if (part.type === 'text-delta') {
+            if (part.type === 'text-start') {
+              await deps.storage.appendEvent({
+                sessionId: input.sessionId,
+                event: {
+                  kind: 'agent.message.text_start',
+                  payload: { turnIndex, textPartId: part.id },
+                },
+              });
+            } else if (part.type === 'text-delta') {
               accumulatedText += part.text;
+              await deps.storage.appendEvent({
+                sessionId: input.sessionId,
+                event: {
+                  kind: 'agent.message.token',
+                  payload: { turnIndex, textPartId: part.id, delta: part.text },
+                },
+              });
+            } else if (part.type === 'text-end') {
+              await deps.storage.appendEvent({
+                sessionId: input.sessionId,
+                event: {
+                  kind: 'agent.message.text_end',
+                  payload: { turnIndex, textPartId: part.id },
+                },
+              });
             } else if (part.type === 'tool-call') {
               pendingToolCalls.push({
                 toolCallId: part.toolCallId,
