@@ -21,7 +21,7 @@
     ]
   ],
   "linked": [],
-  "access": "restricted",
+  "access": "public",
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
   "ignore": ["@zuno/api-gateway", "@zuno/chat-bot", "@zuno/cli", "@zuno/e2e"]

@@ -37,7 +37,7 @@
     "CHANGELOG.md"
   ],
   "publishConfig": {
-    "access": "restricted",
+    "access": "public",
     "main": "./dist/index.js",
     "module": "./dist/index.js",
     "types": "./dist/index.d.ts",
@@ -50,7 +50,6 @@
         "types": "./dist/interface/index.d.ts",
         "import": "./dist/interface/index.js"
       }
-    },
-    "registry": "https://npm.pkg.github.com"
+    }
   }
 }

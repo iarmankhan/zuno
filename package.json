@@ -20,7 +20,10 @@
     "eval:diagnose": "node --import tsx tools/diagnose-evals.ts",
     "loc-budget": "tsx tools/loc-budget.ts",
     "gen:auth-schema": "tsx tools/generate-better-auth-schema.ts",
-    "ci": "pnpm typecheck && pnpm lint && pnpm loc-budget && pnpm test && pnpm eval:fast"
+    "ci": "pnpm typecheck && pnpm lint && pnpm loc-budget && pnpm test && pnpm eval:fast",
+    "release:build": "pnpm -r --filter \"./packages/**\" --filter \"!@zuno/tsconfig\" --filter \"!@zuno/build-config\" --filter \"!@zuno/boundary-rules\" build",
+    "release:dry": "pnpm release:build && pnpm publish -r --dry-run --no-git-checks --access public",
+    "release:publish": "pnpm release:build && pnpm publish -r --no-git-checks --access public --provenance"
   },
   "devDependencies": {
     "@ai-sdk/provider": "^3.0.8",

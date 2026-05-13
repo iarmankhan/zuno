@@ -35,7 +35,7 @@
     "CHANGELOG.md"
   ],
   "publishConfig": {
-    "access": "restricted",
+    "access": "public",
     "main": "./dist/index.js",
     "module": "./dist/index.js",
     "types": "./dist/index.d.ts",
@@ -44,8 +44,7 @@
         "types": "./dist/index.d.ts",
         "import": "./dist/index.js"
       }
-    },
-    "registry": "https://npm.pkg.github.com"
+    }
   },
   "peerDependencies": {
     "ai": "^6.0.0"
