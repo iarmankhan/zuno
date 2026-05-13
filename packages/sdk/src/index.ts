@@ -200,21 +200,21 @@ export async function createZuno(config: ZunoConfig): Promise<ZunoClient> {
 }
 
 function resolveSandbox(cfg: ZunoConfig['sandbox']): Sandbox {
-  if (cfg === undefined || cfg.kind === 'direct-system') {
-    const { kind: _kind, ...rest } = cfg ?? { kind: 'direct-system' as const };
-    return createDirectSystemSandbox(rest);
+  const resolved = cfg ?? { kind: 'direct-system' as const };
+  switch (resolved.kind) {
+    case 'direct-system': {
+      const { kind: _kind, ...rest } = resolved;
+      return createDirectSystemSandbox(rest);
+    }
+    case 'local-docker': {
+      const { kind: _kind, ...rest } = resolved;
+      return createDockerSandbox(rest);
+    }
+    case 'daytona': {
+      const { kind: _kind, ...rest } = resolved;
+      return createDaytonaSandbox(rest);
+    }
   }
-  if (cfg.kind === 'local-docker') {
-    const { kind: _kind, ...rest } = cfg;
-    return createDockerSandbox(rest);
-  }
-  if (cfg.kind === 'daytona') {
-    const { kind: _kind, ...rest } = cfg;
-    return createDaytonaSandbox(rest);
-  }
-  // Exhaustive check for the discriminated union.
-  const _exhaustive: never = cfg;
-  throw new Error(`unknown sandbox kind: ${JSON.stringify(_exhaustive)}`);
 }
 
 function resolveMemory(cfg: ZunoConfig['memory'], storage: Storage): MemoryProvider {
@@ -246,9 +246,9 @@ function readableFromAsyncIterable<T>(iter: AsyncIterable<T>): ReadableStream<T>
   return new ReadableStream<T>({
     async pull(controller) {
       try {
-        const { value, done } = await it.next();
-        if (done) controller.close();
-        else controller.enqueue(value);
+        const result: IteratorResult<T> = await it.next();
+        if (result.done === true) controller.close();
+        else controller.enqueue(result.value);
       } catch (e) {
         controller.error(e);
       }

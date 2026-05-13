@@ -5,7 +5,29 @@ import { err, ok, type Result } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
 import { readUIMessageStream, type UIMessage, type UIMessageChunk } from 'ai';
 import type { AgentEvent } from '@zuno/shared';
+import type { BetterAuthInstance } from '@zuno/auth';
 import { buildRoutes } from './routes.js';
+
+/**
+ * Build a typed-but-empty `BetterAuthInstance` stub. The auth path the
+ * route tests exercise is the internal-token branch (the
+ * `x-zuno-internal-token` header) — Better Auth itself is never
+ * invoked, so the stub only needs to satisfy the TS interface.
+ * `BetterAuthInstance` is the return type of `createBetterAuthInstance`,
+ * a deep object that's impractical to mock structurally.
+ */
+function stubBetterAuth(): BetterAuthInstance {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+  return {} as BetterAuthInstance;
+}
+
+function hasSessionId(x: unknown): x is { sessionId: string } {
+  return (
+    typeof x === 'object' &&
+    x !== null &&
+    typeof Reflect.get(x, 'sessionId') === 'string'
+  );
+}
 import { createDirectSystemSandbox } from '@zuno/sandbox-direct-system';
 import type {
   AppendEventInput,
@@ -44,7 +66,7 @@ describe('buildRoutes attached environments', () => {
       storage,
       sandbox,
       sandboxEnvPolicy: { passthroughNames: [] },
-      authCfg: { devBypass: false, internalToken: 'internal-token', betterAuth: {} as never },
+      authCfg: { devBypass: false, internalToken: 'internal-token', betterAuth: stubBetterAuth() },
     });
 
     const res = await app.fetch(
@@ -62,13 +84,15 @@ describe('buildRoutes attached environments', () => {
     );
 
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { sessionId: string };
+    const body: unknown = await res.json();
+    if (!hasSessionId(body)) throw new Error('unexpected createRun response shape');
     const stored = await storage.getSession(sessionId(body.sessionId));
     if (!stored.isOk()) throw new Error(`getSession failed: ${JSON.stringify(stored.error)}`);
     expect(stored.value.workspaceState).toBe('active');
-    expect(stored.value.workingCopyId).not.toBeNull();
+    const wcId = stored.value.workingCopyId;
+    if (wcId === null) throw new Error('expected workingCopyId after attached env bind');
 
-    const read = await sandbox.readFile(stored.value.workingCopyId!, { path: 'README.md' });
+    const read = await sandbox.readFile(wcId, { path: 'README.md' });
     if (!read.isOk()) throw new Error(`readFile failed: ${JSON.stringify(read.error)}`);
     expect(read.value.content).toContain('Attached route test');
   });
@@ -302,7 +326,7 @@ describe('GET /agent/runs/:id/events — AI SDK v6 UIMessage stream wire', () =>
       storage,
       sandbox,
       sandboxEnvPolicy: { passthroughNames: [] },
-      authCfg: { devBypass: false, internalToken: 'internal-token', betterAuth: {} as never },
+      authCfg: { devBypass: false, internalToken: 'internal-token', betterAuth: stubBetterAuth() },
     });
 
     const sid = sessionId(newId());

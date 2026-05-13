@@ -200,7 +200,7 @@ export function createDaytonaSandbox(
       await record.sandbox.waitUntilStarted(60);
       return ok(record);
     } catch (e) {
-      return err(unavailable(`sandbox failed to restart from ${String(state)}: ${stringifyError(e)}`));
+      return err(unavailable(`sandbox failed to restart from ${state}: ${stringifyError(e)}`));
     }
   }
 

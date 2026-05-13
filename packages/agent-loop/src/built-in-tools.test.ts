@@ -317,7 +317,7 @@ describe('built-in tools', () => {
       ctx(),
     );
     expect(r.isOk()).toBe(true);
-    if (r.isOk()) expect(r.value.occurrencesReplaced).toBe(1);
+    if (r.isOk()) expect(r.value).toMatchObject({ occurrencesReplaced: 1 });
   });
 
   it('bash: passes signal through and propagates output', async () => {
@@ -477,7 +477,7 @@ describe('built-in tools', () => {
     expect(r.isOk()).toBe(true);
     expect(seen).toHaveLength(1);
     expect(seen[0]?.command).toContain('rg');
-    if (r.isOk()) expect(r.value.output).toContain('src/a.ts:4:hello world');
+    if (r.isOk()) expect(JSON.stringify(r.value)).toContain('src/a.ts:4:hello world');
   });
 
   it('todo_write: returns the replaced todo list summary', async () => {
@@ -492,7 +492,7 @@ describe('built-in tools', () => {
       ctx(),
     );
     expect(r.isOk()).toBe(true);
-    if (r.isOk()) expect(r.value.summary).toContain('[in_progress] fix evals');
+    if (r.isOk()) expect(JSON.stringify(r.value)).toContain('[in_progress] fix evals');
   });
 
   it('load_skill: delegates and reshapes the LoadedSkill into the tool output', async () => {

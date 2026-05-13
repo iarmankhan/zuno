@@ -7,7 +7,7 @@ import {
   wrapLanguageModel,
 } from 'ai';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
-import { z } from 'zod';
+import type { z } from 'zod';
 
 export interface StructuredJudgeSpec<TSchema extends z.ZodTypeAny = z.ZodTypeAny> {
   readonly judgeId: string;
@@ -115,9 +115,13 @@ async function invokeStructuredJudge<TSchema extends z.ZodTypeAny>(
 
     totalCostUsd += usageCostUsd(result.usage, judge.costPerMTokensIn, judge.costPerMTokensOut);
     try {
+      // `result.output` types as `z.infer<TSchema>` which collapses to
+      // `any` for a generic `TSchema extends z.ZodTypeAny`. The runtime
+      // contract is sound — zod just under-specifies at the type layer.
       return {
         judgeId: judge.judgeId,
         ok: true,
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
         value: result.output,
         rawText: result.text,
         costUsd: totalCostUsd,
@@ -197,15 +201,24 @@ function recoverStructuredJudgeOutput<TSchema extends z.ZodTypeAny>(
   return null;
 }
 
+function isRecord(x: unknown): x is Record<string, unknown> {
+  return typeof x === 'object' && x !== null;
+}
+
 function tryParseStructuredJudgeOutput<TSchema extends z.ZodTypeAny>(
   schema: TSchema,
   text: string,
   normalizeObject?: (value: Record<string, unknown>) => unknown,
 ): z.infer<TSchema> | null {
   try {
-    const raw = JSON.parse(text) as Record<string, unknown>;
+    const raw: unknown = JSON.parse(text);
+    if (!isRecord(raw)) return null;
     const normalized = normalizeObject !== undefined ? normalizeObject(raw) : raw;
     const result = schema.safeParse(normalized);
+    // `result.data` types as `z.infer<TSchema>` which collapses to `any`
+    // for a generic `TSchema extends z.ZodTypeAny`. The runtime contract
+    // is sound — zod just under-specifies at the type layer.
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-return
     return result.success ? result.data : null;
   } catch {
     return null;

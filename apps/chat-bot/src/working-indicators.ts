@@ -52,7 +52,6 @@ export async function markWorkingIndicator(args: {
   readonly emoji: string;
   readonly logger?: LoggerLike;
 }): Promise<boolean> {
-  const key = workingIndicatorKey(args.thread.id, args.sessionId);
   await clearWorkingIndicator({ store: args.store, thread: args.thread, sessionId: args.sessionId, logger: args.logger });
   if (!(await addReaction(args.thread, args.message.id, args.emoji, args.logger))) return false;
   rememberWorkingIndicator({
