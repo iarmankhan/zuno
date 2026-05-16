@@ -31,6 +31,36 @@ export interface CallModelOpts {
   readonly temperature?: number;
 }
 
+/**
+ * Partition system-role messages out of the message list and concatenate
+ * their text into a single `system:` string for `streamText` / `generateText`.
+ *
+ * AI SDK v6 warns when system messages are passed inside `messages` instead
+ * of the top-level `system` field, and a future major version will throw.
+ * The harness assembles 1-N system messages (base prompt + always-loaded
+ * skill block + memory snapshot + occasional grace-turn / empty-retry
+ * hints), all of which sit before any user/assistant turns, so joining
+ * them with a blank line preserves semantic order.
+ */
+function partitionSystem(messages: readonly ModelMessage[]): {
+  system: string | undefined;
+  rest: ModelMessage[];
+} {
+  const systemContents: string[] = [];
+  const rest: ModelMessage[] = [];
+  for (const m of messages) {
+    if (m.role === 'system') {
+      systemContents.push(typeof m.content === 'string' ? m.content : '');
+    } else {
+      rest.push(m);
+    }
+  }
+  return {
+    system: systemContents.length > 0 ? systemContents.join('\n\n') : undefined,
+    rest,
+  };
+}
+
 export async function callModel<TOOLS extends ToolSet>(
   model: LanguageModel,
   messages: readonly ModelMessage[],
@@ -38,12 +68,14 @@ export async function callModel<TOOLS extends ToolSet>(
   opts: CallModelOpts,
   retryOpts?: Partial<RetryOptions>,
 ): Promise<StreamTextResult<TOOLS, never>> {
+  const { system, rest } = partitionSystem(messages);
   return retryWithBackoff(
     () =>
       Promise.resolve(
         streamText({
           model,
-          messages: [...messages],
+          ...(system !== undefined ? { system } : {}),
+          messages: rest,
           abortSignal: opts.signal,
           maxRetries: 0,
           ...(tools !== undefined ? { tools } : {}),
@@ -73,11 +105,13 @@ export async function generateOnce(
   opts: GenerateOnceOpts,
   retryOpts?: Partial<RetryOptions>,
 ): Promise<GenerateOnceResult> {
+  const { system, rest } = partitionSystem(messages);
   const result = await retryWithBackoff(
     () =>
       generateText({
         model,
-        messages: [...messages],
+        ...(system !== undefined ? { system } : {}),
+        messages: rest,
         abortSignal: opts.signal,
         maxRetries: 0,
         ...(opts.maxTokens !== undefined ? { maxOutputTokens: opts.maxTokens } : {}),

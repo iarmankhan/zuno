@@ -1,5 +1,17 @@
 # @zuno-ai/sandbox-direct-system
 
+## 0.2.1
+
+### Patch Changes
+
+- **Silence AI SDK v6 system-message security warning.** `callModel` and `generateOnce` in `@zuno-ai/agent-loop` now partition system-role messages out of the `messages` array and pass them via `streamText` / `generateText`'s top-level `system:` field. AI SDK v6 logs a `"System messages in the prompt or messages fields can be a security risk"` warning on every model call that mixes system messages into `messages`; a future major will turn this into an error.
+
+  The harness was assembling 1-N system messages (base prompt + always-loaded skill block + memory snapshot + occasional grace-turn / empty-retry hints), all of which already sat before any user/assistant turn, so concatenating them with a blank line preserves semantic order. No behavior change — just no more warning spam on `zuno.chat()`.
+
+- Updated dependencies
+  - @zuno-ai/sandbox@0.2.1
+  - @zuno-ai/shared@0.2.1
+
 ## 0.2.0
 
 ### Minor Changes
