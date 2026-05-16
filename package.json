@@ -40,6 +40,7 @@
     "@zuno-ai/sandbox-daytona": "workspace:*",
     "@zuno-ai/sandbox-direct-system": "workspace:*",
     "@zuno-ai/sandbox-local-docker": "workspace:*",
+    "@zuno-ai/sdk": "workspace:*",
     "@zuno-ai/shared": "workspace:*",
     "@zuno-ai/skills": "workspace:*",
     "@zuno-ai/storage": "workspace:*",

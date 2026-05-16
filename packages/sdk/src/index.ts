@@ -272,6 +272,11 @@ export async function createZuno(config: ZunoConfig): Promise<ZunoClient> {
       if (!appended.isOk()) {
         throw new Error(`zuno.chat: appendMessage failed: ${JSON.stringify(appended.error)}`);
       }
+      // Sessions transition to `completed` at the end of each runTurn; a
+      // new user message reopens the session for the next turn. Mirrors
+      // the api-gateway pattern (POST /agent/runs/:id/messages).
+      await storage.updateSessionState(sessionId, { kind: 'running' });
+      await storage.touchActivity(sessionId);
       const result = await agentLoop.runTurn({ sessionId });
       if (!result.isOk()) {
         throw new Error(`zuno.chat: runTurn failed: ${JSON.stringify(result.error)}`);
@@ -302,6 +307,9 @@ export async function createZuno(config: ZunoConfig): Promise<ZunoClient> {
       if (!appended.isOk()) {
         throw new Error(`zuno.stream: appendMessage failed: ${JSON.stringify(appended.error)}`);
       }
+      // Reopen the session — same pattern as `chat()`. See comment there.
+      await storage.updateSessionState(sessionId, { kind: 'running' });
+      await storage.touchActivity(sessionId);
       // Fire the run in the background; events flow through the stream.
       // Errors that escape runTurn surface as `turn.failed` events to the
       // consumer instead of being thrown out-of-band.

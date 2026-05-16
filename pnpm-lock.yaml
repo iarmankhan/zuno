@@ -50,6 +50,9 @@ importers:
       '@zuno-ai/sandbox-local-docker':
         specifier: workspace:*
         version: link:packages/sandbox-local-docker
+      '@zuno-ai/sdk':
+        specifier: workspace:*
+        version: link:packages/sdk
       '@zuno-ai/shared':
         specifier: workspace:*
         version: link:packages/shared
