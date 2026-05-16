@@ -380,4 +380,40 @@ export type {
   TurnError,
 } from '@zuno-ai/agent-loop';
 export type { Storage, EventRow, Session } from '@zuno-ai/storage/interface';
-export type { SessionId, EventSequence, OrgId, UserId } from '@zuno-ai/shared';
+
+// Tool authoring surface. Consumers should never have to reach into
+// `@zuno-ai/shared` or install `neverthrow` to build a custom tool —
+// everything they need lives on the SDK's main export.
+export type {
+  EventSequence,
+  MemoryDraftId,
+  MemoryEntryId,
+  MessageId,
+  OrgId,
+  ScheduleId,
+  ServiceAccountId,
+  SessionId,
+  TaskId,
+  Tool,
+  ToolContext,
+  ToolError,
+  UserId,
+  WorkingCopyId,
+  WorkspaceId,
+} from '@zuno-ai/shared';
+export {
+  eventSequence,
+  memoryDraftId,
+  memoryEntryId,
+  messageId,
+  newId,
+  orgId,
+  scheduleId,
+  serviceAccountId,
+  sessionId,
+  taskId,
+  userId,
+  workingCopyId,
+  workspaceId,
+} from '@zuno-ai/shared';
+export { ok, err, type Result } from 'neverthrow';

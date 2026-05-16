@@ -155,9 +155,8 @@ console.log('MEMORY-MODE SMOKE PASSED');
     writeFileSync(
       postgresEntry,
       `
-import { createZuno } from '@zuno-ai/sdk';
+import { createZuno, orgId, userId, newId } from '@zuno-ai/sdk';
 import { anthropic } from '@ai-sdk/anthropic';
-import { orgId, userId, newId } from '@zuno-ai/shared';
 
 const hasKey = ${JSON.stringify(hasAnthropicKey)};
 

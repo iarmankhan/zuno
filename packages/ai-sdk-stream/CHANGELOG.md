@@ -1,5 +1,39 @@
 # @zuno-ai/ai-sdk-stream
 
+## 0.2.2
+
+### Patch Changes
+
+- **Self-contained tool authoring.** `@zuno-ai/sdk` now re-exports the full tool-authoring surface so consumers never have to reach into `@zuno-ai/shared` or install `neverthrow` as a separate dep:
+  - Types: `Tool`, `ToolContext`, `ToolError`, and all brand types (`SessionId`, `OrgId`, `UserId`, `MessageId`, `TaskId`, `WorkspaceId`, `WorkingCopyId`, `ScheduleId`, `MemoryEntryId`, `MemoryDraftId`, `ServiceAccountId`, `EventSequence`).
+  - Brand constructors: `newId`, `orgId`, `userId`, `sessionId`, `taskId`, `workspaceId`, `workingCopyId`, `messageId`, `memoryEntryId`, `memoryDraftId`, `serviceAccountId`, `scheduleId`, `eventSequence`.
+  - `neverthrow` helpers: `ok`, `err`, and the `Result` type.
+
+  A custom tool now looks like:
+
+  ```ts
+  import { type Tool, ok, err } from "@zuno-ai/sdk";
+  import { z } from "zod";
+
+  const myTool: Tool<typeof Input, typeof Output> = {
+    name: "my_tool",
+    description: "...",
+    inputSchema: Input,
+    outputSchema: Output,
+    async execute(input, ctx) {
+      return ok({
+        /* ... */
+      });
+    },
+  };
+  ```
+
+  No more `import { Tool } from '@zuno-ai/shared'` / `import { ok, err } from 'neverthrow'` — the SDK is the single entry point as advertised.
+
+- Updated dependencies
+  - @zuno-ai/shared@0.2.2
+  - @zuno-ai/storage@0.2.2
+
 ## 0.2.1
 
 ### Patch Changes
