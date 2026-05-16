@@ -2,14 +2,19 @@
  * SDK consumer smoke test — packs `@zuno-ai/sdk` and consumes it from a
  * scratch directory, mimicking what a real downstream installer sees.
  *
- * Acceptance shape:
- *   - `pnpm add @zuno-ai/sdk ai drizzle-orm pg` (simulated via the tarball)
- *     followed by `createZuno(...)` compiles, runs, and successfully
- *     completes one `runTurn` against a non-trivial prompt.
+ * Two legs:
+ *   1. **Memory mode (always runs):** `createZuno({ model })` with no
+ *      `database` config. Verifies `zuno.chat` is a function and the
+ *      in-memory storage path boots. Falls back to a shape-only assertion
+ *      when `ANTHROPIC_API_KEY` isn't set; with the key, exercises a real
+ *      `zuno.chat()` call end-to-end.
+ *   2. **Postgres mode (always runs the install + boot; LLM call only with
+ *      ANTHROPIC_API_KEY):** spins up Postgres via testcontainers,
+ *      configures `database.runMigrations: true`, and re-verifies the
+ *      classic `createSession` + `runTurn` shape.
  *
- * Skipped without ANTHROPIC_API_KEY (the real-model leg). Without the
- * key the script exits 0 after asserting the local pack/install path
- * works, so CI without secrets still gets a build-shape signal.
+ * Without ANTHROPIC_API_KEY the script still exits 0 — pack/install and
+ * boot work for both backends — so CI without secrets gets a shape signal.
  */
 
 import { execSync } from 'node:child_process';
@@ -31,9 +36,6 @@ function fail(reason: string): never {
 
 async function main(): Promise<void> {
   step('pack @zuno-ai/sdk and its workspace deps');
-  // `pnpm pack` on the root with --recursive --filter would pack each
-  // package separately into a single tarball directory. For a smoke test
-  // we just need the SDK + the packages it imports at runtime.
   const PACK_ORDER = [
     '@zuno-ai/shared',
     '@zuno-ai/storage',
@@ -64,12 +66,9 @@ async function main(): Promise<void> {
   step('install tarballs into a fresh consumer project');
   const consumerDir = mkdtempSync(join(tmpdir(), 'zuno-smoke-consumer-'));
   mkdirSync(consumerDir, { recursive: true });
-  // Resolve workspace tarballs by absolute filename. pnpm's `add file:`
-  // installer treats tarballs as ordinary registry packages once placed.
   const resolutions: Record<string, string> = {};
   for (const t of tarballs) {
     const abs = join(packDir, t);
-    // Tarball name format: zuno-<short>-0.1.0.tgz
     const match = t.match(/^zuno-(.+?)-\d/);
     if (match === null) fail(`could not parse tarball name: ${t}`);
     const name = `@zuno-ai/${match[1]!}`;
@@ -98,26 +97,72 @@ async function main(): Promise<void> {
   );
   execSync('pnpm install --ignore-workspace', { cwd: consumerDir, stdio: 'inherit' });
 
-  step('boot Postgres testcontainer');
+  const hasAnthropicKey = process.env.ANTHROPIC_API_KEY !== undefined && process.env.ANTHROPIC_API_KEY !== '';
+
+  step('memory-mode hello-world: createZuno({ model }) without database');
+  const memoryEntry = join(consumerDir, 'consumer-memory.mjs');
+  writeFileSync(
+    memoryEntry,
+    `
+import { createZuno } from '@zuno-ai/sdk';
+import { anthropic } from '@ai-sdk/anthropic';
+
+const hasKey = ${JSON.stringify(hasAnthropicKey)};
+
+const zuno = await createZuno({
+  model: anthropic('claude-haiku-4.5'),
+});
+
+if (typeof zuno.chat !== 'function') {
+  console.error('FAIL: zuno.chat is not a function');
+  process.exit(1);
+}
+if (typeof zuno.stream !== 'function') {
+  console.error('FAIL: zuno.stream is not a function');
+  process.exit(1);
+}
+if (typeof zuno.reset !== 'function') {
+  console.error('FAIL: zuno.reset is not a function');
+  process.exit(1);
+}
+console.log('OK: createZuno({ model }) returned a ZunoClient with chat/stream/reset');
+
+if (!hasKey) {
+  console.log('OK: skipping real zuno.chat() call — ANTHROPIC_API_KEY not set');
+  await zuno.shutdown();
+  process.exit(0);
+}
+
+const reply = await zuno.chat('Reply with exactly the word: pong.');
+if (typeof reply !== 'string' || reply.length === 0) {
+  console.error('FAIL: zuno.chat returned empty/non-string:', JSON.stringify(reply));
+  process.exit(1);
+}
+console.log('OK: zuno.chat() reply =', JSON.stringify(reply));
+await zuno.shutdown();
+console.log('MEMORY-MODE SMOKE PASSED');
+`,
+  );
+  execSync(`node ${memoryEntry}`, { cwd: consumerDir, stdio: 'inherit' });
+
+  step('boot Postgres testcontainer for production-mode leg');
   const container = await new PostgreSqlContainer('postgres:16-alpine').start();
   const databaseUrl = container.getConnectionUri();
 
   try {
-    step('createZuno + applyMigrations + createSession + runTurn');
-    const consumerEntry = join(consumerDir, 'consumer.mjs');
+    step('postgres-mode: createZuno + applyMigrations + createSession + runTurn');
+    const postgresEntry = join(consumerDir, 'consumer-postgres.mjs');
     writeFileSync(
-      consumerEntry,
+      postgresEntry,
       `
 import { createZuno } from '@zuno-ai/sdk';
 import { anthropic } from '@ai-sdk/anthropic';
 import { orgId, userId, newId } from '@zuno-ai/shared';
 
-const skipModelLeg = !process.env.ANTHROPIC_API_KEY;
+const hasKey = ${JSON.stringify(hasAnthropicKey)};
 
 const zuno = await createZuno({
   database: { connectionString: ${JSON.stringify(databaseUrl)}, runMigrations: true },
-  // The model is only exercised if ANTHROPIC_API_KEY is set; we still
-  // need a valid LanguageModel value to pass the type check.
   model: anthropic('claude-haiku-4.5'),
   sandbox: { kind: 'direct-system' },
 });
@@ -126,9 +171,9 @@ if (typeof zuno.runTurn !== 'function') {
   console.error('FAIL: zuno.runTurn is not a function');
   process.exit(1);
 }
-console.log('OK: createZuno returned a ZunoClient');
+console.log('OK: createZuno({ database, model }) returned a ZunoClient');
 
-if (skipModelLeg) {
+if (!hasKey) {
   console.log('OK: skipping runTurn leg — ANTHROPIC_API_KEY not set');
   await zuno.shutdown();
   process.exit(0);
@@ -155,10 +200,10 @@ console.log('OK: runTurn outcome=' + turn.value.outcome.kind);
 if (turn.value.outcome.kind === 'failed') { process.exit(1); }
 
 await zuno.shutdown();
-console.log('SMOKE TEST PASSED');
+console.log('POSTGRES-MODE SMOKE PASSED');
 `,
     );
-    execSync(`node ${consumerEntry}`, { cwd: consumerDir, stdio: 'inherit' });
+    execSync(`node ${postgresEntry}`, { cwd: consumerDir, stdio: 'inherit' });
   } finally {
     await container.stop();
   }

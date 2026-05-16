@@ -4,11 +4,16 @@
  * The high-level `createZuno(config)` factory wires the underlying
  * packages (`@zuno-ai/agent-loop`, `@zuno-ai/storage`, `@zuno-ai/sandbox-*`,
  * `@zuno-ai/memory`, `@zuno-ai/skills`, `@zuno-ai/ai-sdk-stream`) into a single
- * `ZunoClient` with a small, stable surface. Power users should drop
- * down to the sub-path exports (`@zuno-ai/sdk/agent-loop`,
- * `@zuno-ai/sdk/storage`, …) when they need finer-grained control.
+ * `ZunoClient` with a small, stable surface.
  *
- * See `packages/sdk/README.md` for a worked quick-start.
+ * Hello-world (zero infra):
+ *   const zuno = await createZuno({ model: anthropic('claude-...') });
+ *   const reply = await zuno.chat('Read README.md and summarize it.');
+ *
+ * Power users should drop down to the sub-path exports
+ * (`@zuno-ai/sdk/agent-loop`, `@zuno-ai/sdk/storage`, …) when they need
+ * finer-grained control. See `packages/sdk/README.md` for a worked
+ * quick-start.
  */
 
 import type { LanguageModel, UIMessageChunk } from 'ai';
@@ -41,20 +46,33 @@ import {
 import type { SkillRepository } from '@zuno-ai/skills/interface';
 import {
   applyMigrations,
+  createMemoryStorage,
   createPostgresStorage,
   type PostgresStorageConfig,
 } from '@zuno-ai/storage';
 import type { EventRow, Session, Storage, StorageError } from '@zuno-ai/storage/interface';
-import type { EventSequence, SessionId, Tool } from '@zuno-ai/shared';
+import {
+  newId,
+  orgId as orgIdBrand,
+  userId as userIdBrand,
+  type EventSequence,
+  type OrgId,
+  type SessionId,
+  type Tool,
+  type UserId,
+} from '@zuno-ai/shared';
 import type { Result } from 'neverthrow';
 
 export interface ZunoConfig {
   /**
-   * Postgres connection. The SDK will run migrations on first startup
-   * if `runMigrations` is `true` (default `false`); otherwise the host
-   * is responsible for calling `applyMigrations` separately.
+   * Postgres connection. **Omit for an in-memory storage backend** —
+   * single-process, no persistence, ideal for hello-world / dev / tests.
+   * Pass a `connectionString` to persist sessions to a real Postgres.
+   * The SDK runs migrations on first startup when `runMigrations` is
+   * `true` (default `false`); otherwise the host is responsible for
+   * calling `applyMigrations` separately.
    */
-  readonly database: Pick<
+  readonly database?: Pick<
     PostgresStorageConfig,
     'connectionString' | 'poolSize' | 'secretEncryptionKey' | 'schema'
   > & {
@@ -69,7 +87,7 @@ export interface ZunoConfig {
    * Resolved AI SDK v6 `LanguageModel` instance. Pass the result of
    * `gateway('openai/gpt-5')`, `anthropic('claude-...')`, etc. — the
    * SDK does not bundle any provider so consumers wire only what they
-   * use (per-package peer-deps story, §5 of issue #55).
+   * use.
    */
   readonly model: LanguageModel;
   /**
@@ -93,8 +111,8 @@ export interface ZunoConfig {
     | { readonly kind: 'custom'; readonly provider: SkillRepository };
   /**
    * Memory provider config. `'builtin'` wires the storage-backed memory
-   * provider (§memory layer 1+2 of TECH_SPEC); `'custom'` accepts a
-   * pre-built provider. Defaults to `'builtin'`.
+   * provider; `'custom'` accepts a pre-built provider. Defaults to
+   * `'builtin'`.
    */
   readonly memory?:
     | ({ readonly kind: 'builtin' } & BuiltinMemoryConfig)
@@ -122,25 +140,43 @@ export interface StreamChatTurnInput {
 
 export interface ZunoClient {
   /**
-   * Run one agent turn synchronously. Returns when the model finishes
-   * (text + any tool calls dispatched, persisted to storage).
+   * One-shot conversational call. Auto-creates an anonymous session on
+   * the first invocation and reuses it for subsequent calls so a
+   * follow-up `chat()` continues the thread. Call `reset()` to start a
+   * fresh thread. Returns the concatenated text of the assistant's reply.
+   */
+  chat(prompt: string): Promise<string>;
+  /**
+   * Streaming variant of `chat`. Returns an AI SDK v6
+   * `ReadableStream<UIMessageChunk>` you can pipe straight into
+   * `useChat`, `readUIMessageStream`, or AI Elements. Same auto-session
+   * behavior as `chat()`.
+   */
+  stream(prompt: string): Promise<ReadableStream<UIMessageChunk>>;
+  /** Clear the cached default session so the next `chat()`/`stream()` starts fresh. */
+  reset(): void;
+  /**
+   * Run one agent turn synchronously against a specific session. Use
+   * this when you manage sessions explicitly (multi-thread / multi-user
+   * apps); for the simple case use `chat()`.
    */
   runTurn(input: RunTurnInput): Promise<Result<RunTurnOutput, TurnError>>;
   /**
-   * Open a v6 UIMessage stream over a session's event log. The returned
-   * `ReadableStream<UIMessageChunk>` can be piped straight into v6
-   * consumers (`useChat`, `readUIMessageStream`, AI Elements). Closes
-   * after the run reaches a terminal state.
+   * Open a v6 UIMessage stream over a session's event log. Returned
+   * `ReadableStream<UIMessageChunk>` can be piped into v6 consumers
+   * (`useChat`, `readUIMessageStream`, AI Elements).
    */
   streamChatTurn(input: StreamChatTurnInput): ReadableStream<UIMessageChunk>;
   /**
    * Subscribe to the typed `AgentEvent` log for a session. Use this for
    * in-process observability / overlay layers; for browser consumption
-   * use `streamChatTurn` (which translates to v6 chunks).
+   * use `streamChatTurn`.
    */
   subscribeEvents(sessionId: SessionId, after?: EventSequence): AsyncIterable<EventRow>;
   /** Direct passthrough to `Storage.createSession`. */
   createSession(input: Parameters<Storage['createSession']>[0]): Promise<Result<Session, StorageError>>;
+  /** Default anonymous org/user used by `chat()` / `stream()`. */
+  readonly defaults: { readonly orgId: OrgId; readonly userId: UserId };
   /** Underlying storage instance — escape hatch for callers that need it. */
   readonly storage: Storage;
   /** Underlying agent loop — escape hatch for callers that need it. */
@@ -150,16 +186,18 @@ export interface ZunoClient {
 }
 
 export async function createZuno(config: ZunoConfig): Promise<ZunoClient> {
-  const storage = createPostgresStorage({
-    connectionString: config.database.connectionString,
-    ...(config.database.schema !== undefined ? { schema: config.database.schema } : {}),
-    ...(config.database.poolSize !== undefined ? { poolSize: config.database.poolSize } : {}),
-    ...(config.database.secretEncryptionKey !== undefined
-      ? { secretEncryptionKey: config.database.secretEncryptionKey }
-      : {}),
-  });
+  const storage = config.database !== undefined
+    ? createPostgresStorage({
+        connectionString: config.database.connectionString,
+        ...(config.database.schema !== undefined ? { schema: config.database.schema } : {}),
+        ...(config.database.poolSize !== undefined ? { poolSize: config.database.poolSize } : {}),
+        ...(config.database.secretEncryptionKey !== undefined
+          ? { secretEncryptionKey: config.database.secretEncryptionKey }
+          : {}),
+      })
+    : createMemoryStorage();
 
-  if (config.database.runMigrations === true) {
+  if (config.database?.runMigrations === true) {
     await applyMigrations({
       connectionString: config.database.connectionString,
       ...(config.database.schema !== undefined ? { schema: config.database.schema } : {}),
@@ -183,7 +221,97 @@ export async function createZuno(config: ZunoConfig): Promise<ZunoClient> {
     ...(config.hostEnv !== undefined ? { hostEnv: config.hostEnv } : {}),
   });
 
+  const defaults = {
+    orgId: orgIdBrand(newId()),
+    userId: userIdBrand(newId()),
+  } as const;
+
+  let defaultSessionId: SessionId | null = null;
+
+  async function getOrCreateDefaultSession(): Promise<SessionId> {
+    if (defaultSessionId !== null) return defaultSessionId;
+    const r = await storage.createSession({
+      orgId: defaults.orgId,
+      actor: { kind: 'user', userId: defaults.userId },
+    });
+    if (!r.isOk()) {
+      throw new Error(
+        `createZuno: failed to create default session: ${JSON.stringify(r.error)}`,
+      );
+    }
+    defaultSessionId = r.value.id;
+    return defaultSessionId;
+  }
+
+  function readableFromAsyncIterable<T>(iter: AsyncIterable<T>): ReadableStream<T> {
+    const it = iter[Symbol.asyncIterator]();
+    return new ReadableStream<T>({
+      async pull(controller) {
+        try {
+          const result: IteratorResult<T> = await it.next();
+          if (result.done === true) controller.close();
+          else controller.enqueue(result.value);
+        } catch (e) {
+          controller.error(e);
+        }
+      },
+      async cancel() {
+        if (it.return !== undefined) await it.return();
+      },
+    });
+  }
+
   return {
+    async chat(prompt: string): Promise<string> {
+      const sessionId = await getOrCreateDefaultSession();
+      const appended = await storage.appendMessage({
+        sessionId,
+        role: 'user',
+        parts: [{ type: 'text', text: prompt }],
+      });
+      if (!appended.isOk()) {
+        throw new Error(`zuno.chat: appendMessage failed: ${JSON.stringify(appended.error)}`);
+      }
+      const result = await agentLoop.runTurn({ sessionId });
+      if (!result.isOk()) {
+        throw new Error(`zuno.chat: runTurn failed: ${JSON.stringify(result.error)}`);
+      }
+      const msgs = await storage.getMessages(sessionId);
+      if (!msgs.isOk()) {
+        throw new Error(`zuno.chat: getMessages failed: ${JSON.stringify(msgs.error)}`);
+      }
+      // Walk from the end to find the most recent assistant message and
+      // concatenate its text parts. Skips intermediate tool-call parts.
+      for (let i = msgs.value.length - 1; i >= 0; i--) {
+        const m = msgs.value[i];
+        if (m === undefined || m.role !== 'assistant') continue;
+        return m.parts
+          .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+          .map((p) => p.text)
+          .join('');
+      }
+      return '';
+    },
+    async stream(prompt: string): Promise<ReadableStream<UIMessageChunk>> {
+      const sessionId = await getOrCreateDefaultSession();
+      const appended = await storage.appendMessage({
+        sessionId,
+        role: 'user',
+        parts: [{ type: 'text', text: prompt }],
+      });
+      if (!appended.isOk()) {
+        throw new Error(`zuno.stream: appendMessage failed: ${JSON.stringify(appended.error)}`);
+      }
+      // Fire the run in the background; events flow through the stream.
+      // Errors that escape runTurn surface as `turn.failed` events to the
+      // consumer instead of being thrown out-of-band.
+      agentLoop.runTurn({ sessionId }).catch(() => {});
+      const iter = storage.subscribeEvents(sessionId);
+      return readableFromAsyncIterable(eventsToChunks(iter));
+    },
+    reset(): void {
+      defaultSessionId = null;
+    },
     runTurn: (input) => agentLoop.runTurn(input),
     streamChatTurn: (input) => {
       const iter = storage.subscribeEvents(input.sessionId, input.after);
@@ -191,6 +319,7 @@ export async function createZuno(config: ZunoConfig): Promise<ZunoClient> {
     },
     subscribeEvents: (sessionId, after) => storage.subscribeEvents(sessionId, after),
     createSession: (input) => storage.createSession(input),
+    defaults,
     storage,
     agentLoop,
     shutdown: async () => {
@@ -235,30 +364,6 @@ function resolveSkills(cfg: ZunoConfig['skills']): SkillRepository {
   return cfg.provider;
 }
 
-/**
- * Adapter from an `AsyncIterable<T>` to a Web `ReadableStream<T>`. Used
- * by `streamChatTurn` so consumers get a v6-friendly stream they can
- * pipe through `readUIMessageStream` or convert to a Response body.
- * Cancelling the reader propagates back via `iterator.return()`.
- */
-function readableFromAsyncIterable<T>(iter: AsyncIterable<T>): ReadableStream<T> {
-  const it = iter[Symbol.asyncIterator]();
-  return new ReadableStream<T>({
-    async pull(controller) {
-      try {
-        const result: IteratorResult<T> = await it.next();
-        if (result.done === true) controller.close();
-        else controller.enqueue(result.value);
-      } catch (e) {
-        controller.error(e);
-      }
-    },
-    async cancel() {
-      if (it.return !== undefined) await it.return();
-    },
-  });
-}
-
 export type {
   AgentLoop,
   AgentLoopDeps,
@@ -267,4 +372,4 @@ export type {
   TurnError,
 } from '@zuno-ai/agent-loop';
 export type { Storage, EventRow, Session } from '@zuno-ai/storage/interface';
-export type { SessionId, EventSequence } from '@zuno-ai/shared';
+export type { SessionId, EventSequence, OrgId, UserId } from '@zuno-ai/shared';

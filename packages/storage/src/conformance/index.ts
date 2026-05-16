@@ -12,8 +12,18 @@ export interface ConformanceContext {
   readonly teardown: () => Promise<void>;
 }
 
+/**
+ * Backend identifier passed to conformance suites so individual test
+ * cases that exercise Postgres-specific behavior (FK constraints,
+ * transactional rollback) can be skipped against the in-memory backend,
+ * whose use case (dev/hello-world) doesn't promise those guarantees.
+ */
+export type ConformanceBackend = 'postgres' | 'memory';
+
 export interface ConformanceFactory {
   create(): Promise<ConformanceContext>;
+  /** Defaults to 'postgres' for back-compat with the existing test entrypoint. */
+  readonly backend?: ConformanceBackend;
 }
 
 export function runStorageConformance(factory: ConformanceFactory): void {

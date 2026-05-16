@@ -335,6 +335,12 @@ export function runSessionsMessagesConformance(factory: ConformanceFactory): voi
       });
     });
 
+    // Transaction rollback semantics are Postgres-only — the in-memory
+    // backend's transaction() is a pass-through (single-threaded JS gives
+    // serializability for free, but no rollback on err/throw). The hello-
+    // world / dev path that uses memory storage doesn't rely on rollback.
+    const skipRollback = factory.backend === 'memory';
+
     describe('transaction', () => {
       it('commits when the inner function returns ok', async () => {
         const result = await storage.transaction(async (tx) => {
@@ -357,7 +363,7 @@ export function runSessionsMessagesConformance(factory: ConformanceFactory): voi
         }
       });
 
-      it('rolls back when the inner function returns err', async () => {
+      it.skipIf(skipRollback)('rolls back when the inner function returns err', async () => {
         const captured: { id: SessionId | null } = { id: null };
         const result = await storage.transaction<Session>(async (tx) => {
           const session = await tx.createSession({ orgId: ORG, actor: { kind: 'user', userId: USER } });
@@ -374,7 +380,7 @@ export function runSessionsMessagesConformance(factory: ConformanceFactory): voi
         }
       });
 
-      it('rolls back when the inner function throws', async () => {
+      it.skipIf(skipRollback)('rolls back when the inner function throws', async () => {
         const captured: { id: SessionId | null } = { id: null };
         const result = await storage.transaction<Session>(async (tx) => {
           const session = await tx.createSession({ orgId: ORG, actor: { kind: 'user', userId: USER } });

@@ -7,3 +7,4 @@ export {
   type PostgresStorageConfig,
 } from './impl/postgres.js';
 export { applyMigrations, runMigrations, type ApplyMigrationsConfig } from './impl/migrate.js';
+export { createMemoryStorage, type MemoryStorageConfig } from './impl/memory.js';
