@@ -10,4 +10,4 @@
  * subpath when you're building your own stream orchestration (e.g. a
  * Kepler-style overlay layer that classifies and injects domain parts).
  */
-export * from '@zuno/ai-sdk-stream';
+export * from '@zuno-ai/ai-sdk-stream';

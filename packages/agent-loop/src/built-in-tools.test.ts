@@ -9,8 +9,8 @@ import {
   workspaceId,
   type Tool,
   type ToolContext,
-} from '@zuno/shared';
-import { FetchOutput, GlobOutput, WriteOutput } from '@zuno/sandbox/interface';
+} from '@zuno-ai/shared';
+import { FetchOutput, GlobOutput, WriteOutput } from '@zuno-ai/sandbox/interface';
 import type {
   EditInput as EditInputType,
   EditOutput as EditOutputType,
@@ -28,12 +28,12 @@ import type {
   SandboxError,
   WriteInput as WriteInputType,
   WriteOutput as WriteOutputType,
-} from '@zuno/sandbox/interface';
+} from '@zuno-ai/sandbox/interface';
 import { LoadSkillOutput } from './built-in-tools.js';
-import type { LoadedSkill, SkillSummary } from '@zuno/shared';
-import type { SkillError, SkillRepository } from '@zuno/skills/interface';
+import type { LoadedSkill, SkillSummary } from '@zuno-ai/shared';
+import type { SkillError, SkillRepository } from '@zuno-ai/skills/interface';
 import type { Result } from 'neverthrow';
-import type { Storage } from '@zuno/storage/interface';
+import type { Storage } from '@zuno-ai/storage/interface';
 import { createBuiltinTools, dispatchTool } from './built-in-tools.js';
 
 function makeStubStorage(): Storage {

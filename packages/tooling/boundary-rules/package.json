@@ -1,5 +1,5 @@
 {
-  "name": "@zuno/boundary-rules",
+  "name": "@zuno-ai/boundary-rules",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -17,7 +17,7 @@
     "@typescript-eslint/utils": "^8.12.0"
   },
   "devDependencies": {
-    "@zuno/tsconfig": "workspace:*",
+    "@zuno-ai/tsconfig": "workspace:*",
     "typescript": "^5.6.0"
   }
 }

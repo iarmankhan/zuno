@@ -4,7 +4,7 @@
  * Power-users importing from here are typically composing a custom
  * sandbox or wiring a non-default execution model.
  */
-export type * from '@zuno/sandbox/interface';
-export * as directSystem from '@zuno/sandbox-direct-system';
-export * as localDocker from '@zuno/sandbox-local-docker';
-export * as daytona from '@zuno/sandbox-daytona';
+export type * from '@zuno-ai/sandbox/interface';
+export * as directSystem from '@zuno-ai/sandbox-direct-system';
+export * as localDocker from '@zuno-ai/sandbox-local-docker';
+export * as daytona from '@zuno-ai/sandbox-daytona';

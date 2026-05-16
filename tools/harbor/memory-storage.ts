@@ -15,7 +15,7 @@ import type {
   Workspace,
   WorkspaceState,
   WorkingCopy,
-} from '@zuno/storage/interface';
+} from '@zuno-ai/storage/interface';
 import {
   eventSequence,
   messageId,
@@ -29,7 +29,7 @@ import {
   type UserId,
   type WorkingCopyId,
   type WorkspaceId,
-} from '@zuno/shared';
+} from '@zuno-ai/shared';
 
 export function createMemoryStorage(): Storage {
   const sessions = new Map<string, Session>();

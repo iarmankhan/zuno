@@ -1,4 +1,4 @@
-# `@zuno/sdk`
+# `@zuno-ai/sdk`
 
 Embed [Zuno](https://github.com/iarmankhan/zuno) — a typed AI agent harness with sandboxed tool execution, durable storage, and AI SDK v6 native streaming — directly into your Node app. No service deployment required.
 
@@ -9,7 +9,7 @@ The SDK is the canonical entry point. `createZuno(config)` wires up storage, san
 ## Install
 
 ```bash
-pnpm add @zuno/sdk ai drizzle-orm pg
+pnpm add @zuno-ai/sdk ai drizzle-orm pg
 ```
 
 `ai`, `drizzle-orm`, and `pg` are peer-dependencies (so consumers stay on a single copy). Pick a model provider that matches your stack:
@@ -31,7 +31,7 @@ pnpm add @ai-sdk/google-vertex
 ## Quick start
 
 ```ts
-import { createZuno } from "@zuno/sdk";
+import { createZuno } from "@zuno-ai/sdk";
 import { anthropic } from "@ai-sdk/anthropic";
 
 const zuno = await createZuno({
@@ -86,15 +86,15 @@ const stream = zuno.streamChatTurn({ sessionId: session.value.id });
 When `createZuno()` is too high-level, drop down to the underlying packages via subpath:
 
 ```ts
-import { createAgentLoop }     from "@zuno/sdk/agent-loop";
-import { createPostgresStorage } from "@zuno/sdk/storage";
-import { directSystem, localDocker, daytona } from "@zuno/sdk/sandbox";
-import { createFsSkillRepository } from "@zuno/sdk/skills";
-import { createBuiltinMemory } from "@zuno/sdk/memory";
-import { translateEvent, eventsToChunks } from "@zuno/sdk/stream";
+import { createAgentLoop }     from "@zuno-ai/sdk/agent-loop";
+import { createPostgresStorage } from "@zuno-ai/sdk/storage";
+import { directSystem, localDocker, daytona } from "@zuno-ai/sdk/sandbox";
+import { createFsSkillRepository } from "@zuno-ai/sdk/skills";
+import { createBuiltinMemory } from "@zuno-ai/sdk/memory";
+import { translateEvent, eventsToChunks } from "@zuno-ai/sdk/stream";
 ```
 
-Each subpath re-exports its underlying package; this lets a consumer take a single dep on `@zuno/sdk` and avoid the workspace fan-out.
+Each subpath re-exports its underlying package; this lets a consumer take a single dep on `@zuno-ai/sdk` and avoid the workspace fan-out.
 
 ## AI SDK v6 streaming
 
@@ -102,7 +102,7 @@ Each subpath re-exports its underlying package; this lets a consumer take a sing
 
 ```ts
 // app/api/chat/route.ts
-import { createZuno, type ZunoClient } from "@zuno/sdk";
+import { createZuno, type ZunoClient } from "@zuno-ai/sdk";
 
 let zuno: ZunoClient;
 async function getZuno() {
@@ -144,10 +144,10 @@ No custom transport class — just point `DefaultChatTransport` at your route.
 
 ## Database migrations
 
-The drizzle-kit migrations ship inside `@zuno/storage`'s `migrations/` folder and are applied via:
+The drizzle-kit migrations ship inside `@zuno-ai/storage`'s `migrations/` folder and are applied via:
 
 ```ts
-import { applyMigrations } from "@zuno/sdk/storage";
+import { applyMigrations } from "@zuno-ai/sdk/storage";
 
 await applyMigrations({ connectionString: process.env.DATABASE_URL! });
 ```

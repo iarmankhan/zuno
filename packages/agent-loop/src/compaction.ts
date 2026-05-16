@@ -1,7 +1,7 @@
 import { err, ok, type Result } from 'neverthrow';
 import type { LanguageModel, ModelMessage } from 'ai';
-import type { Session, Storage } from '@zuno/storage/interface';
-import type { SessionId } from '@zuno/shared';
+import type { Session, Storage } from '@zuno-ai/storage/interface';
+import type { SessionId } from '@zuno-ai/shared';
 import { generateOnce } from './model.js';
 import {
   estimateMessageTokensHeuristic,

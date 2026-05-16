@@ -1,8 +1,8 @@
 import type { Result } from 'neverthrow';
 import { z } from 'zod';
-import type { SessionId, SnapshotId, WorkingCopyId, WorkspaceId } from '@zuno/shared';
+import type { SessionId, SnapshotId, WorkingCopyId, WorkspaceId } from '@zuno-ai/shared';
 
-export type { SnapshotId } from '@zuno/shared';
+export type { SnapshotId } from '@zuno-ai/shared';
 
 /**
  * Vendor-side handle to an archived working copy. Opaque to the harness:

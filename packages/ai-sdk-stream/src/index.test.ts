@@ -6,8 +6,8 @@ import {
   sessionId,
   userId,
   type AgentEvent,
-} from '@zuno/shared';
-import type { EventRow } from '@zuno/storage/interface';
+} from '@zuno-ai/shared';
+import type { EventRow } from '@zuno-ai/storage/interface';
 import {
   eventsToChunks,
   frameAsSse,

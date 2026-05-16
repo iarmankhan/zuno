@@ -28,6 +28,6 @@ jobs:
 
       - run: pnpm loc-budget
 
-      - run: pnpm -r --filter "./packages/**" --filter "!@zuno/tsconfig" --filter "!@zuno/build-config" --filter "!@zuno/boundary-rules" build
+      - run: pnpm -r --filter "./packages/**" --filter "!@zuno-ai/tsconfig" --filter "!@zuno-ai/build-config" --filter "!@zuno-ai/boundary-rules" build
 
       - run: pnpm test

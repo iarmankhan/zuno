@@ -17,7 +17,7 @@ import {
   type MessageId,
   type SessionId,
   type UserId,
-} from '@zuno/shared';
+} from '@zuno-ai/shared';
 import type {
   AppendEventInput,
   AppendMessageInput,
@@ -30,11 +30,11 @@ import type {
   Storage,
   StorageError,
   UIMessagePart,
-} from '@zuno/storage/interface';
-import type { Sandbox, SandboxError } from '@zuno/sandbox/interface';
-import type { MemoryProvider } from '@zuno/memory/interface';
-import type { SkillRepository } from '@zuno/skills/interface';
-import type { SkillSummary } from '@zuno/shared';
+} from '@zuno-ai/storage/interface';
+import type { Sandbox, SandboxError } from '@zuno-ai/sandbox/interface';
+import type { MemoryProvider } from '@zuno-ai/memory/interface';
+import type { SkillRepository } from '@zuno-ai/skills/interface';
+import type { SkillSummary } from '@zuno-ai/shared';
 import { classifyStreamError, createAgentLoop } from './loop.js';
 import type { AgentLoopDeps } from './deps.js';
 

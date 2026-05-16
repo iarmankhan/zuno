@@ -6,7 +6,7 @@ import {
   verifyInternalToken,
   type BetterAuthInstance,
   type Identity,
-} from '@zuno/auth';
+} from '@zuno-ai/auth';
 import {
   eventSequence,
   memoryEntryId as brandMemoryEntryId,
@@ -15,11 +15,11 @@ import {
   type OrgId,
   type SessionId,
   userId,
-} from '@zuno/shared';
-import type { Sandbox } from '@zuno/sandbox/interface';
-import type { Storage } from '@zuno/storage/interface';
+} from '@zuno-ai/shared';
+import type { Sandbox } from '@zuno-ai/sandbox/interface';
+import type { Storage } from '@zuno-ai/storage/interface';
 import type { SandboxEnvPolicy } from './compose.js';
-import { streamUIMessageWire, UI_MESSAGE_STREAM_HEADERS } from '@zuno/ai-sdk-stream';
+import { streamUIMessageWire, UI_MESSAGE_STREAM_HEADERS } from '@zuno-ai/ai-sdk-stream';
 
 // `.strict()` so any stray field — like the old `repoUrl` / `defaultBranch`
 // from the walked-back design — fails closed with a clear error rather than
@@ -413,7 +413,7 @@ export function buildRoutes(deps: RouteDeps): Hono {
   return app;
 }
 
-// Sandbox provisioning moved to @zuno/agent-loop's lazy-provision path
+// Sandbox provisioning moved to @zuno-ai/agent-loop's lazy-provision path
 // (#50). Session creation no longer touches the sandbox; the harness
 // spins one up the first time the agent calls a sandbox-touching tool.
 // `RouteDeps.sandboxEnvPolicy` + `RouteDeps.hostEnv` are forwarded into

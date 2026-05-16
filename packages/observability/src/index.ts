@@ -1,4 +1,4 @@
-// @zuno/observability — Langfuse integration for the agent loop.
+// @zuno-ai/observability — Langfuse integration for the agent loop.
 //
 // Two consumption patterns supported:
 //
@@ -15,7 +15,7 @@
 // unset, every call here is a no-op so dev-without-Langfuse and CI-without-
 // Langfuse both work cleanly.
 
-import type { AgentEvent, OrgId, SessionId } from '@zuno/shared';
+import type { AgentEvent, OrgId, SessionId } from '@zuno-ai/shared';
 
 export interface ObservabilityConfig {
   readonly langfuseHost?: string;

@@ -1,9 +1,9 @@
 import type { LanguageModel } from 'ai';
-import type { Tool } from '@zuno/shared';
-import type { Storage } from '@zuno/storage/interface';
-import type { ExecutionSandbox, Sandbox, WorkspaceController } from '@zuno/sandbox/interface';
-import type { MemoryProvider } from '@zuno/memory/interface';
-import type { SkillRepository } from '@zuno/skills/interface';
+import type { Tool } from '@zuno-ai/shared';
+import type { Storage } from '@zuno-ai/storage/interface';
+import type { ExecutionSandbox, Sandbox, WorkspaceController } from '@zuno-ai/sandbox/interface';
+import type { MemoryProvider } from '@zuno-ai/memory/interface';
+import type { SkillRepository } from '@zuno-ai/skills/interface';
 import type { TokenAdapter } from './token-adapter.js';
 import type { SandboxEnvPolicy } from './provision.js';
 

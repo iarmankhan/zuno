@@ -4,11 +4,11 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testconta
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { applyMigrations, createPostgresStorage } from '@zuno/storage';
-import type { Storage } from '@zuno/storage/interface';
-import { buildRoutes } from '@zuno/api-gateway/routes';
-import { sessionId as brandSessionId } from '@zuno/shared';
-import { createBetterAuthInstance, type BetterAuthInstance } from '@zuno/auth';
+import { applyMigrations, createPostgresStorage } from '@zuno-ai/storage';
+import type { Storage } from '@zuno-ai/storage/interface';
+import { buildRoutes } from '@zuno-ai/api-gateway/routes';
+import { sessionId as brandSessionId } from '@zuno-ai/shared';
+import { createBetterAuthInstance, type BetterAuthInstance } from '@zuno-ai/auth';
 import { createStubSandbox } from './stub-sandbox.js';
 
 let betterAuth: BetterAuthInstance;

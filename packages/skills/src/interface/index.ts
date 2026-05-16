@@ -1,5 +1,5 @@
 import type { Result } from 'neverthrow';
-import type { LoadedSkill, OrgId, RepoId, SkillSummary, UserId } from '@zuno/shared';
+import type { LoadedSkill, OrgId, RepoId, SkillSummary, UserId } from '@zuno-ai/shared';
 
 export type SkillError =
   | { readonly kind: 'not_found'; readonly name: string }

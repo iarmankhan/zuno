@@ -10,7 +10,7 @@ export const noCrossPluginImplImport = createRule({
     type: 'problem',
     docs: {
       description:
-        'Plugin implementation packages may not import another plugin implementation. They depend only on @zuno/shared and the target plugin interface.',
+        'Plugin implementation packages may not import another plugin implementation. They depend only on @zuno-ai/shared and the target plugin interface.',
     },
     schema: [],
     messages: {
@@ -30,8 +30,8 @@ export const noCrossPluginImplImport = createRule({
         for (const other of PLUGIN_PACKAGES) {
           if (other === pluginMatch) continue;
           // Allow type-only imports from another plugin's interface subpath.
-          if (source === `@zuno/${other}/interface`) continue;
-          if (source === `@zuno/${other}` || source.startsWith(`@zuno/${other}/`)) {
+          if (source === `@zuno-ai/${other}/interface`) continue;
+          if (source === `@zuno-ai/${other}` || source.startsWith(`@zuno-ai/${other}/`)) {
             context.report({
               node: node.source,
               messageId: 'crossImpl',

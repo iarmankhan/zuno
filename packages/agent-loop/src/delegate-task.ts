@@ -5,8 +5,8 @@ import {
   type Tool,
   type ToolContext,
   type ToolError,
-} from '@zuno/shared';
-import type { Storage, TaskBrief } from '@zuno/storage/interface';
+} from '@zuno-ai/shared';
+import type { Storage, TaskBrief } from '@zuno-ai/storage/interface';
 
 /**
  * Caps. The default depth is 1 — children cannot dispatch their own children

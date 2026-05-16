@@ -1,4 +1,4 @@
-import type { FailureReason, SessionId } from '@zuno/shared';
+import type { FailureReason, SessionId } from '@zuno-ai/shared';
 import { resolveWorkspaceController, type AgentLoopDeps } from './deps.js';
 import { timedLifecycle } from './lifecycle-telemetry.js';
 import { notifyParentOfChildTerminal } from './loop-resume.js';

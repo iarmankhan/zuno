@@ -1,15 +1,15 @@
-# `@zuno/storage`
+# `@zuno-ai/storage`
 
 Postgres-backed durable storage for Zuno. Exposes the `Storage` interface (`agent_sessions`, `messages`, `events`, `tasks`, `workspaces`, `working_copies`, `org_secrets`, memory entries/drafts, chat-thread map) plus the `applyMigrations()` runner that materializes the schema on first boot.
 
-Most embedded callers consume this through `@zuno/sdk` rather than directly — see [`@zuno/sdk`](../sdk/README.md) for the high-level facade. Use this package directly when you need to build your own composition root.
+Most embedded callers consume this through `@zuno-ai/sdk` rather than directly — see [`@zuno-ai/sdk`](../sdk/README.md) for the high-level facade. Use this package directly when you need to build your own composition root.
 
 ---
 
 ## Install
 
 ```bash
-pnpm add @zuno/storage drizzle-orm pg
+pnpm add @zuno-ai/storage drizzle-orm pg
 ```
 
 `drizzle-orm` and `pg` are peer dependencies — your consumer app pins the versions.
@@ -17,7 +17,7 @@ pnpm add @zuno/storage drizzle-orm pg
 ## Usage
 
 ```ts
-import { applyMigrations, createPostgresStorage } from "@zuno/storage";
+import { applyMigrations, createPostgresStorage } from "@zuno-ai/storage";
 
 await applyMigrations({ connectionString: process.env.DATABASE_URL! });
 
@@ -51,7 +51,7 @@ ZUNO_DATABASE_URL=postgres://zuno:...@db.internal:5432/zuno
 Use one Postgres database for both your host app (its tables under `public.*`) and Zuno (its tables under `zuno.*`). The two namespaces don't collide; the storage pool sets `search_path` to `"zuno",public` on every connection so bare-named queries resolve into Zuno's tables first.
 
 ```ts
-import { createPostgresStorage } from '@zuno/storage';
+import { createPostgresStorage } from '@zuno-ai/storage';
 
 const storage = createPostgresStorage({
   connectionString: SHARED_DB_URL,
@@ -75,8 +75,8 @@ Schema names must match the Postgres unquoted-identifier shape (`[a-zA-Z_][a-zA-
 Migrations are generated with `drizzle-kit` against the schema defined in `src/impl/schema.ts`:
 
 ```bash
-pnpm --filter @zuno/storage db:generate    # author a new migration
-pnpm --filter @zuno/storage db:migrate     # apply locally
+pnpm --filter @zuno-ai/storage db:generate    # author a new migration
+pnpm --filter @zuno-ai/storage db:migrate     # apply locally
 ```
 
 Committed migrations live in `migrations/` and ship with the published package (`files: ["dist", "migrations", ...]`), so `applyMigrations` finds them at runtime.

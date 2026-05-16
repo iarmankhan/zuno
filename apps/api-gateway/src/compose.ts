@@ -1,4 +1,4 @@
-import { createAgentLoop, type AgentLoop } from '@zuno/agent-loop';
+import { createAgentLoop, type AgentLoop } from '@zuno-ai/agent-loop';
 import {
   createAnthropicModel,
   createAnthropicVertexModel,
@@ -6,15 +6,15 @@ import {
   createOpenAIModel,
 } from './model-factories.js';
 import { createTokenAdapter } from './token-adapter-factory.js';
-import { createBetterAuthInstance, type BetterAuthInstance } from '@zuno/auth';
-import { createBuiltinMemory } from '@zuno/memory';
-import { createDirectSystemSandbox } from '@zuno/sandbox-direct-system';
-import { createDockerSandbox } from '@zuno/sandbox-local-docker';
-import { createDaytonaSandbox } from '@zuno/sandbox-daytona';
-import { createFsSkillRepository } from '@zuno/skills';
-import { createPostgresStorage } from '@zuno/storage';
-import type { Sandbox } from '@zuno/sandbox/interface';
-import type { Storage } from '@zuno/storage/interface';
+import { createBetterAuthInstance, type BetterAuthInstance } from '@zuno-ai/auth';
+import { createBuiltinMemory } from '@zuno-ai/memory';
+import { createDirectSystemSandbox } from '@zuno-ai/sandbox-direct-system';
+import { createDockerSandbox } from '@zuno-ai/sandbox-local-docker';
+import { createDaytonaSandbox } from '@zuno-ai/sandbox-daytona';
+import { createFsSkillRepository } from '@zuno-ai/skills';
+import { createPostgresStorage } from '@zuno-ai/storage';
+import type { Sandbox } from '@zuno-ai/sandbox/interface';
+import type { Storage } from '@zuno-ai/storage/interface';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
 import type { Env } from './env.js';
 import {

@@ -8,7 +8,7 @@
 Zuno is a small, opinionated core that you embed in your own Node application or run as a standalone service. Coding is the headline workload, but the harness is general — it runs research, ops automation, data work, and content generation on the same primitives.
 
 ```ts
-import { createZuno } from "@zuno/sdk";
+import { createZuno } from "@zuno-ai/sdk";
 import { anthropic } from "@ai-sdk/anthropic";
 
 const zuno = await createZuno({
@@ -30,7 +30,7 @@ const stream = zuno.streamChatTurn({ sessionId: session.value.id });
 
 ## Why Zuno
 
-- **Embeddable first.** `@zuno/sdk` is the canonical entry point — drop it into any Node app. No service deployment required to get started.
+- **Embeddable first.** `@zuno-ai/sdk` is the canonical entry point — drop it into any Node app. No service deployment required to get started.
 - **Sandboxed execution.** Three pluggable sandbox backends: `direct-system` (in-process, scoped to a working directory), `local-docker` (per-session container), and `daytona` (managed remote VM). Same `Sandbox` interface for all three.
 - **Durable, typed event log.** Every turn is persisted to Postgres as an append-only stream of typed `AgentEvent`s. Sessions are crash-recoverable, fully replayable, and stream natively to AI SDK v6 consumers.
 - **Plugin-shaped extension.** New capabilities are added as **skills** (markdown) or **plugin implementations** (typed interfaces — `Storage`, `Sandbox`, `MemoryProvider`, `SkillRepository`). The harness itself stays small.
@@ -38,7 +38,7 @@ const stream = zuno.streamChatTurn({ sessionId: session.value.id });
 
 ## Architecture in one paragraph
 
-Zuno is a thin agent harness with four plugin interfaces (`Storage`, `Sandbox`, `MemoryProvider`, `SkillRepository`), two concrete modules (`@zuno/auth`, `@zuno/observability`), and the [Vercel AI SDK](https://sdk.vercel.ai) consumed directly. The agent loop is capped at 500 LOC; the harness package at 2000 LOC; both enforced by CI. New capabilities arrive as skills (markdown) or plugins (typed interface implementations), never as harness code.
+Zuno is a thin agent harness with four plugin interfaces (`Storage`, `Sandbox`, `MemoryProvider`, `SkillRepository`), two concrete modules (`@zuno-ai/auth`, `@zuno-ai/observability`), and the [Vercel AI SDK](https://sdk.vercel.ai) consumed directly. The agent loop is capped at 500 LOC; the harness package at 2000 LOC; both enforced by CI. New capabilities arrive as skills (markdown) or plugins (typed interface implementations), never as harness code.
 
 ## Repository layout
 
@@ -48,7 +48,7 @@ apps/
   chat-bot/          Slack / Telegram / Teams / Discord / Linear adapter
   cli/               `zuno run "..."` developer CLI
 packages/
-  sdk/               @zuno/sdk — canonical embedding surface
+  sdk/               @zuno-ai/sdk — canonical embedding surface
   agent-loop/        The 500-LOC loop. The core.
   shared/            Typed events, Zod schemas, shared primitives
   storage/           Postgres event log + sessions/messages/tasks
@@ -75,7 +75,7 @@ infra/               Local-dev docker-compose (Postgres + Langfuse)
 See [`packages/sdk/README.md`](./packages/sdk/README.md) for the full guide.
 
 ```bash
-pnpm add @zuno/sdk ai pg drizzle-orm
+pnpm add @zuno-ai/sdk ai pg drizzle-orm
 pnpm add @ai-sdk/anthropic   # or another AI SDK provider
 ```
 
@@ -93,10 +93,10 @@ pnpm db:up
 cp .env.example .env  # then edit
 
 # 4. Run the gateway
-pnpm --filter @zuno/api-gateway dev
+pnpm --filter @zuno-ai/api-gateway dev
 
 # 5. From another shell — run a task
-pnpm --filter @zuno/cli zuno run "list the files in this repo"
+pnpm --filter @zuno-ai/cli zuno run "list the files in this repo"
 ```
 
 ## Sandbox backends
@@ -131,11 +131,11 @@ Four layers, written and read through the `MemoryProvider` interface:
 3. **Repo / Project** — project-specific conventions discovered during a session
 4. **Global** — installation-wide policies (rare, mostly admin)
 
-The default `@zuno/memory` provider stores memories in Postgres alongside the event log; swap in a custom provider for vector stores or other backends.
+The default `@zuno-ai/memory` provider stores memories in Postgres alongside the event log; swap in a custom provider for vector stores or other backends.
 
 ## Status
 
-Zuno is in active development. The agent loop, storage layer, sandbox abstraction, multi-tenant auth, and AI SDK v6 stream translation are all in place; the public SDK surface ([`@zuno/sdk`](./packages/sdk)) is the canonical embedding path and is staged for a `0.1.0` release on GitHub Packages. Current focus is hardening the eval suite, sandbox lifecycle, and production-readiness.
+Zuno is in active development. The agent loop, storage layer, sandbox abstraction, multi-tenant auth, and AI SDK v6 stream translation are all in place; the public SDK surface ([`@zuno-ai/sdk`](./packages/sdk)) is the canonical embedding path and is staged for a `0.1.0` release on GitHub Packages. Current focus is hardening the eval suite, sandbox lifecycle, and production-readiness.
 
 We do not recommend running Zuno in production yet. We do recommend trying it.
 

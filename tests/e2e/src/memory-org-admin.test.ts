@@ -1,12 +1,12 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Pool } from 'pg';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { applyMigrations, createPostgresStorage } from '@zuno/storage';
-import type { Storage } from '@zuno/storage/interface';
-import { buildRoutes } from '@zuno/api-gateway/routes';
-import { createBetterAuthInstance, DEV_ORG_ID, DEV_USER_ID, type BetterAuthInstance } from '@zuno/auth';
-import { createBuiltinMemory } from '@zuno/memory';
-import { sessionId as brandSessionId } from '@zuno/shared';
+import { applyMigrations, createPostgresStorage } from '@zuno-ai/storage';
+import type { Storage } from '@zuno-ai/storage/interface';
+import { buildRoutes } from '@zuno-ai/api-gateway/routes';
+import { createBetterAuthInstance, DEV_ORG_ID, DEV_USER_ID, type BetterAuthInstance } from '@zuno-ai/auth';
+import { createBuiltinMemory } from '@zuno-ai/memory';
+import { sessionId as brandSessionId } from '@zuno-ai/shared';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

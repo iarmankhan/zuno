@@ -1,6 +1,6 @@
 # SDK consumer smoke test
 
-Tiny standalone script that proves `@zuno/sdk` boots end-to-end against a fresh Postgres + a real model. Treats the SDK exactly like a downstream installer would — `pnpm pack` → install tarballs in a scratch dir → `createZuno + runTurn`.
+Tiny standalone script that proves `@zuno-ai/sdk` boots end-to-end against a fresh Postgres + a real model. Treats the SDK exactly like a downstream installer would — `pnpm pack` → install tarballs in a scratch dir → `createZuno + runTurn`.
 
 ## What it does
 

@@ -6,7 +6,7 @@ import {
   workingCopyId as brandWorkingCopyId,
   workspaceId as brandWorkspaceId,
   type WorkingCopyId,
-} from '@zuno/shared';
+} from '@zuno-ai/shared';
 import {
   type AttachWorkingCopyInput,
   archiveRef as brandArchiveRef,
@@ -29,7 +29,7 @@ import {
   type SandboxError,
   type WriteInput,
   type WriteOutput,
-} from '@zuno/sandbox/interface';
+} from '@zuno-ai/sandbox/interface';
 
 export interface DaytonaSandboxConfig {
   readonly apiKey: string;

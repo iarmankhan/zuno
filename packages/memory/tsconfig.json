@@ -1,5 +1,5 @@
 {
-  "extends": "@zuno/tsconfig/base.json",
+  "extends": "@zuno-ai/tsconfig/base.json",
   "compilerOptions": {
     "rootDir": "."
   },

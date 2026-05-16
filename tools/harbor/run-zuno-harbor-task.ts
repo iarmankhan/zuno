@@ -1,9 +1,9 @@
 import process from 'node:process';
-import { createAgentLoop } from '@zuno/agent-loop';
-import { DEV_ORG_ID, DEV_USER_ID } from '@zuno/auth';
-import { createBuiltinMemory } from '@zuno/memory';
-import { createFsSkillRepository } from '@zuno/skills';
-import { type SessionId } from '@zuno/shared';
+import { createAgentLoop } from '@zuno-ai/agent-loop';
+import { DEV_ORG_ID, DEV_USER_ID } from '@zuno-ai/auth';
+import { createBuiltinMemory } from '@zuno-ai/memory';
+import { createFsSkillRepository } from '@zuno-ai/skills';
+import { type SessionId } from '@zuno-ai/shared';
 import { createAnthropicModel, createAnthropicVertexModel, createGeminiVertexModel, createOpenAIModel } from '../../apps/api-gateway/src/model-factories.js';
 import { createTokenAdapter } from '../../apps/api-gateway/src/token-adapter-factory.js';
 import { createHarborBridgeSandbox } from './bridge-sandbox.js';

@@ -1,5 +1,5 @@
 import type { InferUIMessageChunk, UIMessage } from 'ai';
-import type { ZunoDataParts, ZunoFinishMetadata, ZunoStartMetadata } from '@zuno/shared';
+import type { ZunoDataParts, ZunoFinishMetadata, ZunoStartMetadata } from '@zuno-ai/shared';
 
 type ZunoMetadata = ZunoStartMetadata | ZunoFinishMetadata | undefined;
 type ZunoUIMessage = UIMessage<ZunoMetadata, ZunoDataParts>;

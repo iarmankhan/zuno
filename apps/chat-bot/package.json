@@ -1,5 +1,5 @@
 {
-  "name": "@zuno/chat-bot",
+  "name": "@zuno-ai/chat-bot",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -15,16 +15,16 @@
   "dependencies": {
     "@chat-adapter/slack": "^4.26.0",
     "@hono/node-server": "^1.13.0",
-    "@zuno/chat-bot-glue": "workspace:*",
-    "@zuno/shared": "workspace:*",
-    "@zuno/storage": "workspace:*",
+    "@zuno-ai/chat-bot-glue": "workspace:*",
+    "@zuno-ai/shared": "workspace:*",
+    "@zuno-ai/storage": "workspace:*",
     "chat": "^4.26.0",
     "hono": "^4.6.0",
     "neverthrow": "^8.1.0",
     "zod": "^3.23.0"
   },
   "devDependencies": {
-    "@zuno/tsconfig": "workspace:*",
+    "@zuno-ai/tsconfig": "workspace:*",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0",
     "vitest": "^3.0.0"

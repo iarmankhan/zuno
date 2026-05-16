@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { runStructuredJudgePanel } from '../../packages/observability/src/judge-panel.js';
-import type { EventRow, Message, Storage } from '@zuno/storage/interface';
-import { eventSequence as brandEventSeq } from '@zuno/shared';
-import type { SessionId } from '@zuno/shared';
+import type { EventRow, Message, Storage } from '@zuno-ai/storage/interface';
+import { eventSequence as brandEventSeq } from '@zuno-ai/shared';
+import type { SessionId } from '@zuno-ai/shared';
 import type { JudgeScore, TaskDef } from './types.js';
 import type { BootedJudgeModel } from './infra.js';
 

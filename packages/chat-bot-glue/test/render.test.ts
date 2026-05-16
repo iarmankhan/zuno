@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { messageId, sessionId, userId } from '@zuno/shared';
+import { messageId, sessionId, userId } from '@zuno-ai/shared';
 import { renderEvent, RUN_FAILED_USER_MESSAGE, type ThreadPost } from '../src/index.js';
-import type { AgentEvent, FailureReason } from '@zuno/shared';
+import type { AgentEvent, FailureReason } from '@zuno-ai/shared';
 
 describe('renderEvent — agent event → thread post mapping', () => {
   it('agent.message.completed → text post with assistant reply', () => {

@@ -1,12 +1,12 @@
 import { z } from 'zod';
-import type { Actor, AgentEvent } from '@zuno/shared';
+import type { Actor, AgentEvent } from '@zuno-ai/shared';
 import {
   eventSequence,
   messageId,
   serviceAccountId,
   sessionId,
   userId,
-} from '@zuno/shared';
+} from '@zuno-ai/shared';
 import type { EventRow } from '../interface/index.js';
 
 const ActorSchema = z.union([

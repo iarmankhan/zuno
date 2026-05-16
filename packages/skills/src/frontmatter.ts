@@ -1,6 +1,6 @@
 import matter from 'gray-matter';
 import { err, ok, type Result } from 'neverthrow';
-import { SkillFrontmatterSchema, type SkillFrontmatter } from '@zuno/shared';
+import { SkillFrontmatterSchema, type SkillFrontmatter } from '@zuno-ai/shared';
 
 export interface ParsedSkill {
   readonly frontmatter: SkillFrontmatter;

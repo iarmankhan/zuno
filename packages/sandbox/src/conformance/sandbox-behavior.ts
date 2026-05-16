@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { sessionId, workingCopyId, type WorkingCopyId } from '@zuno/shared';
+import { sessionId, workingCopyId, type WorkingCopyId } from '@zuno-ai/shared';
 import type { ConformanceContext, ConformanceFactory } from './index.js';
 import type { Sandbox } from '../interface/index.js';
 

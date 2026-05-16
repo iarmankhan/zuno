@@ -12,7 +12,7 @@ import {
   type TaskId,
   type ToolContext,
   type UserId,
-} from '@zuno/shared';
+} from '@zuno-ai/shared';
 import type {
   AppendEventInput,
   AppendMessageInput,
@@ -26,7 +26,7 @@ import type {
   Storage,
   StorageError,
   Task,
-} from '@zuno/storage/interface';
+} from '@zuno-ai/storage/interface';
 import {
   DEFAULT_CONCURRENCY,
   DEFAULT_MAX_DEPTH,

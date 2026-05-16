@@ -11,7 +11,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Pool } from 'pg';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { orgId, userId, newId } from '@zuno/shared';
+import { orgId, userId, newId } from '@zuno-ai/shared';
 import { applyMigrations } from './migrate.js';
 import { createPostgresStorage } from './postgres.js';
 

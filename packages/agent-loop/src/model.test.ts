@@ -269,4 +269,4 @@ describe('classifier integration', () => {
 // Provider-factory shape tests (createAnthropicModel,
 // createAnthropicVertexModel, etc.) live in
 // `apps/api-gateway/src/model-factories.test.ts` — the factories
-// themselves moved out of @zuno/agent-loop in the thin-harness audit.
+// themselves moved out of @zuno-ai/agent-loop in the thin-harness audit.

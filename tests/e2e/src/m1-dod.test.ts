@@ -4,12 +4,12 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testconta
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createAgentLoop } from '@zuno/agent-loop';
-import { createBuiltinMemory } from '@zuno/memory';
-import { createFsSkillRepository } from '@zuno/skills';
-import { createPostgresStorage, applyMigrations } from '@zuno/storage';
-import type { Storage } from '@zuno/storage/interface';
-import { orgId, userId } from '@zuno/shared';
+import { createAgentLoop } from '@zuno-ai/agent-loop';
+import { createBuiltinMemory } from '@zuno-ai/memory';
+import { createFsSkillRepository } from '@zuno-ai/skills';
+import { createPostgresStorage, applyMigrations } from '@zuno-ai/storage';
+import type { Storage } from '@zuno-ai/storage/interface';
+import { orgId, userId } from '@zuno-ai/shared';
 import { createStubSandbox } from './stub-sandbox.js';
 import { createScriptedModel } from './scripted-model.js';
 

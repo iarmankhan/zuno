@@ -1,6 +1,6 @@
 # Releasing Zuno
 
-Zuno's 14 public packages publish to npmjs.com under the `@zuno/*` scope. This document is the canonical playbook for cutting a release.
+Zuno's 14 public packages publish to npmjs.com under the `@zuno-ai/*` scope. This document is the canonical playbook for cutting a release.
 
 > Reading this for the first time? Skip to [First-time setup](#first-time-setup). For day-to-day releases, [Routine release](#routine-release).
 
@@ -20,12 +20,12 @@ That's it. The rest of this doc is what happens behind the scenes and how to rel
 
 ## First-time setup
 
-### 1. Reserve `@zuno` on npm
+### 1. Reserve `@zuno-ai` on npm
 
-The scope must exist before `@zuno/*` publishes work. One-time:
+The scope must exist before `@zuno-ai/*` publishes work. One-time:
 
 1. Sign in at https://www.npmjs.com.
-2. Create the `@zuno` organization (free for OSS): https://www.npmjs.com/org/create.
+2. Create the `@zuno-ai` organization (free for OSS): https://www.npmjs.com/org/create.
 3. Add at least one maintainer who'll cut releases.
 
 ### 2. Generate an npm automation token
@@ -56,7 +56,7 @@ pnpm changeset
 
 You'll be prompted for the affected packages and bump level (patch / minor / major). It writes a markdown file under `.changeset/`. Commit it alongside your code.
 
-All public Zuno packages are in `fixed` mode (`.changeset/config.json`) — they version together. So a changeset that touches `@zuno/agent-loop` will also bump every other public package to the same new version.
+All public Zuno packages are in `fixed` mode (`.changeset/config.json`) — they version together. So a changeset that touches `@zuno-ai/agent-loop` will also bump every other public package to the same new version.
 
 ### CI flow
 
@@ -101,20 +101,20 @@ All public packages are kept in lockstep via `fixed` mode. The reasoning is in `
 The 14 packages listed under `fixed` in `.changeset/config.json`:
 
 ```
-@zuno/sdk
-@zuno/agent-loop
-@zuno/ai-sdk-stream
-@zuno/auth
-@zuno/chat-bot-glue
-@zuno/memory
-@zuno/observability
-@zuno/sandbox
-@zuno/sandbox-daytona
-@zuno/sandbox-direct-system
-@zuno/sandbox-local-docker
-@zuno/shared
-@zuno/skills
-@zuno/storage
+@zuno-ai/sdk
+@zuno-ai/agent-loop
+@zuno-ai/ai-sdk-stream
+@zuno-ai/auth
+@zuno-ai/chat-bot-glue
+@zuno-ai/memory
+@zuno-ai/observability
+@zuno-ai/sandbox
+@zuno-ai/sandbox-daytona
+@zuno-ai/sandbox-direct-system
+@zuno-ai/sandbox-local-docker
+@zuno-ai/shared
+@zuno-ai/skills
+@zuno-ai/storage
 ```
 
 Apps (`apps/api-gateway`, `apps/chat-bot`, `apps/cli`) and internal tooling (`packages/tooling/*`) stay `private: true` and are excluded from publishing.
@@ -127,10 +127,10 @@ If you publish something broken:
 
 ```bash
 # Within 72 hours of publish, you can unpublish:
-npm unpublish @zuno/sdk@0.1.0
+npm unpublish @zuno-ai/sdk@0.1.0
 
 # After 72 hours, only deprecation works:
-npm deprecate @zuno/sdk@0.1.0 "broken — install 0.1.1 instead"
+npm deprecate @zuno-ai/sdk@0.1.0 "broken — install 0.1.1 instead"
 ```
 
 Then ship a fixed patch via the normal changeset flow.

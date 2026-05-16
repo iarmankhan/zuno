@@ -1,11 +1,11 @@
 import { join } from 'node:path';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
-import type { AgentLoop } from '@zuno/agent-loop';
-import { runToTerminal } from '@zuno/agent-loop';
-import type { Sandbox } from '@zuno/sandbox/interface';
-import type { Storage, Session } from '@zuno/storage/interface';
-import type { SessionId } from '@zuno/shared';
-import { eventSequence as brandEventSeq } from '@zuno/shared';
+import type { AgentLoop } from '@zuno-ai/agent-loop';
+import { runToTerminal } from '@zuno-ai/agent-loop';
+import type { Sandbox } from '@zuno-ai/sandbox/interface';
+import type { Storage, Session } from '@zuno-ai/storage/interface';
+import type { SessionId } from '@zuno-ai/shared';
+import { eventSequence as brandEventSeq } from '@zuno-ai/shared';
 import { writeArtifacts } from './artifacts.js';
 import { invokeJudge } from './judges.js';
 import { parseScorerOutput } from './scoring.js';
@@ -37,10 +37,10 @@ export async function runTask(input: RunTaskInput): Promise<TaskResult> {
   const start = Date.now();
   const { task, config, storage, sandbox, model, tokenAdapter, skillsRoot } = input;
 
-  const { createBuiltinMemory } = await import('@zuno/memory');
-  const { createFsSkillRepository } = await import('@zuno/skills');
-  const { createAgentLoop } = await import('@zuno/agent-loop');
-  const { DEV_ORG_ID, DEV_USER_ID } = await import('@zuno/auth');
+  const { createBuiltinMemory } = await import('@zuno-ai/memory');
+  const { createFsSkillRepository } = await import('@zuno-ai/skills');
+  const { createAgentLoop } = await import('@zuno-ai/agent-loop');
+  const { DEV_ORG_ID, DEV_USER_ID } = await import('@zuno-ai/auth');
 
   const memory = createBuiltinMemory(storage);
   const skills = createFsSkillRepository({
@@ -230,7 +230,7 @@ export async function runTask(input: RunTaskInput): Promise<TaskResult> {
 async function scoreCompletedRun(
   storage: Storage,
   sandbox: Sandbox,
-  wcId: import('@zuno/shared').WorkingCopyId,
+  wcId: import('@zuno-ai/shared').WorkingCopyId,
   sid: SessionId,
   scoreScript: string,
 ): Promise<ScoredOutcome> {
@@ -243,7 +243,7 @@ async function scoreCompletedRun(
 
 async function runSetup(
   sandbox: Sandbox,
-  wcId: import('@zuno/shared').WorkingCopyId,
+  wcId: import('@zuno-ai/shared').WorkingCopyId,
   script: string,
 ): Promise<string | null> {
   const w = await sandbox.writeFile(wcId, {
@@ -274,7 +274,7 @@ interface ScoredOutcome {
 
 async function runScorer(
   sandbox: Sandbox,
-  wcId: import('@zuno/shared').WorkingCopyId,
+  wcId: import('@zuno-ai/shared').WorkingCopyId,
   script: string,
 ): Promise<ScoredOutcome> {
   const w = await sandbox.writeFile(wcId, {
@@ -321,7 +321,7 @@ async function runScorer(
 async function uploadInspectionArtifacts(
   storage: Storage,
   sandbox: Sandbox,
-  wcId: import('@zuno/shared').WorkingCopyId,
+  wcId: import('@zuno-ai/shared').WorkingCopyId,
   sid: SessionId,
 ): Promise<void> {
   const messagesR = await storage.getMessages(sid);

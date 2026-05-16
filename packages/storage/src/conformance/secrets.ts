@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { orgId, userId } from '@zuno/shared';
+import { orgId, userId } from '@zuno-ai/shared';
 import type { ConformanceFactory } from './index.js';
 import type { Storage } from '../interface/index.js';
 

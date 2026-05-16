@@ -6,13 +6,13 @@ Thanks for the interest. This document is short on purpose — Zuno's design dis
 
 Zuno's previous incarnation failed because functionality accreted directly into the harness until it became unmaintainable. The rule that prevents recurrence:
 
-> **Before adding code to a harness package (`@zuno/agent-loop`, `@zuno/shared`), justify in the commit message why this cannot be a skill (markdown) or a plugin (typed interface implementation).**
+> **Before adding code to a harness package (`@zuno-ai/agent-loop`, `@zuno-ai/shared`), justify in the commit message why this cannot be a skill (markdown) or a plugin (typed interface implementation).**
 
 | If your change is… | It belongs in… |
 |---|---|
 | A new capability the agent should be able to invoke (call an API, run a tool, follow a procedure) | A **skill** under [`skills/`](./skills/) — markdown only |
 | A new way to talk to a backend (different storage, different sandbox, different memory store) | A **plugin implementation** — implement the existing interface, ship as a separate package |
-| Behaviour that affects every agent run regardless of skill or plugin (loop control flow, compaction, budget enforcement) | The **harness** (`@zuno/agent-loop`) — and you'd better have a good reason |
+| Behaviour that affects every agent run regardless of skill or plugin (loop control flow, compaction, budget enforcement) | The **harness** (`@zuno-ai/agent-loop`) — and you'd better have a good reason |
 
 If a commit adds harness code without that justification, expect to revisit it.
 
@@ -20,8 +20,8 @@ If a commit adds harness code without that justification, expect to revisit it.
 
 - **LOC budget.** `packages/agent-loop/src/loop.ts` ≤ 500 LOC. `packages/agent-loop/` total ≤ 2000 LOC. Overshoot fails CI.
 - **No `any`. No `as` casts.** ESLint blocks both. Use type guards and Zod parsing.
-- **No cross-plugin imports.** `eslint-plugin-boundaries` plus `@zuno/boundary-rules/no-cross-plugin-impl-import` block them.
-- **Only `@zuno/memory` may register tools** into the agent loop. The custom rule `@zuno/boundary-rules/only-memory-plugin-registers-tools` enforces.
+- **No cross-plugin imports.** `eslint-plugin-boundaries` plus `@zuno-ai/boundary-rules/no-cross-plugin-impl-import` block them.
+- **Only `@zuno-ai/memory` may register tools** into the agent loop. The custom rule `@zuno-ai/boundary-rules/only-memory-plugin-registers-tools` enforces.
 - **Zod at every boundary.** HTTP, DB row → domain, LLM output, webhook payloads, skill frontmatter.
 
 ## Getting set up

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { err, ok } from 'neverthrow';
-import { messageId, orgId, sessionId, userId, type SessionId } from '@zuno/shared';
+import { messageId, orgId, sessionId, userId, type SessionId } from '@zuno-ai/shared';
 import type { ConformanceFactory } from './index.js';
 import type { Session, Storage, UIMessagePart } from '../interface/index.js';
 

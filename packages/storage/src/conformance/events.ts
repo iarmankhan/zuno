@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { eventSequence, orgId, sessionId, userId, type AgentEvent } from '@zuno/shared';
+import { eventSequence, orgId, sessionId, userId, type AgentEvent } from '@zuno-ai/shared';
 import type { ConformanceFactory } from './index.js';
 import type { EventRow, Storage } from '../interface/index.js';
 

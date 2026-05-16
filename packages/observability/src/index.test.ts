@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { orgId, sessionId } from '@zuno/shared';
+import { orgId, sessionId } from '@zuno-ai/shared';
 import {
   createEventForwarder,
   emitSandboxTick,
@@ -13,7 +13,7 @@ const SCOPE = {
   sessionId: sessionId('00000000-0000-7000-8000-000000000002'),
 };
 
-describe('@zuno/observability M1', () => {
+describe('@zuno-ai/observability M1', () => {
   describe('disabled (no Langfuse env)', () => {
     const config = {};
 

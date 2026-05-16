@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { err, ok, type Result } from 'neverthrow';
 import { describe, expect, it } from 'vitest';
 import { readUIMessageStream, type UIMessage, type UIMessageChunk } from 'ai';
-import type { AgentEvent } from '@zuno/shared';
-import type { BetterAuthInstance } from '@zuno/auth';
+import type { AgentEvent } from '@zuno-ai/shared';
+import type { BetterAuthInstance } from '@zuno-ai/auth';
 import { buildRoutes } from './routes.js';
 
 /**
@@ -28,7 +28,7 @@ function hasSessionId(x: unknown): x is { sessionId: string } {
     typeof Reflect.get(x, 'sessionId') === 'string'
   );
 }
-import { createDirectSystemSandbox } from '@zuno/sandbox-direct-system';
+import { createDirectSystemSandbox } from '@zuno-ai/sandbox-direct-system';
 import type {
   AppendEventInput,
   AppendMessageInput,
@@ -41,7 +41,7 @@ import type {
   StorageError,
   Workspace,
   WorkingCopy,
-} from '@zuno/storage/interface';
+} from '@zuno-ai/storage/interface';
 import {
   eventSequence,
   messageId,
@@ -51,7 +51,7 @@ import {
   userId,
   workingCopyId,
   workspaceId,
-} from '@zuno/shared';
+} from '@zuno-ai/shared';
 
 describe('buildRoutes attached environments', () => {
   it('binds an attached direct-system root during create-run', async () => {

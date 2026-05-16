@@ -7,7 +7,7 @@ import {
   type OrgId,
   type ServiceAccountId,
   type UserId,
-} from '@zuno/shared';
+} from '@zuno-ai/shared';
 import type { BetterAuthInstance } from './better-auth-instance.js';
 
 export {
@@ -42,7 +42,7 @@ export interface AuthorizeInput {
 export type AuthorizeDecision = { readonly allow: boolean; readonly reason: string };
 
 /**
- * @zuno/auth runtime config.
+ * @zuno-ai/auth runtime config.
  *
  * - `betterAuth`: configured Better Auth instance (production path). When
  *   set, `authenticate` resolves bearer tokens via BA's session lookup +

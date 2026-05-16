@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { orgId, repoId, userId } from '@zuno/shared';
+import { orgId, repoId, userId } from '@zuno-ai/shared';
 import type { SkillScope } from '../interface/index.js';
 import { createFsSkillRepository, type FsSkillRepositoryConfig } from './fs-repository.js';
 

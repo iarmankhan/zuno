@@ -6,7 +6,7 @@ import {
   workingCopyId as brandWorkingCopyId,
   snapshotId as brandSnapshotId,
   workspaceId as brandWorkspaceId,
-} from '@zuno/shared';
+} from '@zuno-ai/shared';
 import type {
   AttachWorkingCopyInput,
   Sandbox,
@@ -27,7 +27,7 @@ import type {
   ExecOutput,
   FetchInput,
   FetchOutput,
-} from '@zuno/sandbox/interface';
+} from '@zuno-ai/sandbox/interface';
 
 /**
  * In-process stub sandbox backed by a real working directory. M1 e2e uses

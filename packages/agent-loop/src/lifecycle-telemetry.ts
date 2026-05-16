@@ -8,8 +8,8 @@
 // `docs/sandbox-daytona-fitness.md` numbers.
 
 import type { Result } from 'neverthrow';
-import type { SessionId } from '@zuno/shared';
-import type { Storage } from '@zuno/storage/interface';
+import type { SessionId } from '@zuno-ai/shared';
+import type { Storage } from '@zuno-ai/storage/interface';
 
 export type LifecycleOp =
   | 'createWorkingCopy'

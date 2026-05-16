@@ -1,8 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { EventRow, Message, Storage } from '@zuno/storage/interface';
-import { eventSequence as brandEventSeq } from '@zuno/shared';
-import type { SessionId } from '@zuno/shared';
+import type { EventRow, Message, Storage } from '@zuno-ai/storage/interface';
+import { eventSequence as brandEventSeq } from '@zuno-ai/shared';
+import type { SessionId } from '@zuno-ai/shared';
 import type { DeterministicScore, JudgeScore } from './types.js';
 
 export interface ArtifactsInput {

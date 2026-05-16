@@ -1,6 +1,6 @@
 import { UI_MESSAGE_STREAM_HEADERS, type UIMessageChunk } from 'ai';
-import type { AgentEvent } from '@zuno/shared';
-import type { EventRow } from '@zuno/storage/interface';
+import type { AgentEvent } from '@zuno-ai/shared';
+import type { EventRow } from '@zuno-ai/storage/interface';
 
 export { UI_MESSAGE_STREAM_HEADERS };
 

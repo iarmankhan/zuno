@@ -4,7 +4,7 @@
 // then memory tools, then caller-supplied extras. The model sees them
 // in that order.
 
-import type { Tool } from '@zuno/shared';
+import type { Tool } from '@zuno-ai/shared';
 import { resolveExecutionSandbox, type AgentLoopDeps } from './deps.js';
 import { createBuiltinTools } from './built-in-tools.js';
 

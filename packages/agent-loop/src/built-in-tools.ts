@@ -1,13 +1,13 @@
 import { err, ok, type Result } from 'neverthrow';
 import { z } from 'zod';
-import { userId, type Tool, type ToolContext, type ToolError } from '@zuno/shared';
+import { userId, type Tool, type ToolContext, type ToolError } from '@zuno-ai/shared';
 import {
   bindExecutionSurface,
   type ExecutionSandbox,
   type ExecutionSurface,
   type SandboxError,
-} from '@zuno/sandbox/interface';
-import type { Storage } from '@zuno/storage/interface';
+} from '@zuno-ai/sandbox/interface';
+import type { Storage } from '@zuno-ai/storage/interface';
 import { makeDelegateTaskTool } from './delegate-task.js';
 import {
   EditInput,
@@ -22,8 +22,8 @@ import {
   ReadOutput,
   WriteInput,
   WriteOutput,
-} from '@zuno/sandbox/interface';
-import type { SkillRepository, SkillScope } from '@zuno/skills/interface';
+} from '@zuno-ai/sandbox/interface';
+import type { SkillRepository, SkillScope } from '@zuno-ai/skills/interface';
 
 const SERVICE_ACCOUNT_USER_SENTINEL = userId('00000000-0000-0000-0000-000000000000');
 

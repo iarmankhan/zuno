@@ -1,6 +1,6 @@
-import type { AgentLoop } from '@zuno/agent-loop';
-import type { Sandbox, SandboxError } from '@zuno/sandbox/interface';
-import type { Session, Storage } from '@zuno/storage/interface';
+import type { AgentLoop } from '@zuno-ai/agent-loop';
+import type { Sandbox, SandboxError } from '@zuno-ai/sandbox/interface';
+import type { Session, Storage } from '@zuno-ai/storage/interface';
 
 export interface WorkerConfig {
   readonly pollIntervalMs?: number;

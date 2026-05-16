@@ -1,14 +1,14 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Pool } from 'pg';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { applyMigrations, createPostgresStorage } from '@zuno/storage';
+import { applyMigrations, createPostgresStorage } from '@zuno-ai/storage';
 import {
   orgId,
   sessionId as brandSessionId,
   userId,
   workingCopyId,
-} from '@zuno/shared';
-import type { Storage } from '@zuno/storage/interface';
+} from '@zuno-ai/shared';
+import type { Storage } from '@zuno-ai/storage/interface';
 import { createBuiltinMemory } from '../src/impl/builtin.js';
 
 const ORG = orgId('00000000-0000-7000-8000-000000000301');

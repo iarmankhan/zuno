@@ -1,5 +1,5 @@
 import type { Result } from 'neverthrow';
-import type { OrgId, SessionId, Tool, UserId } from '@zuno/shared';
+import type { OrgId, SessionId, Tool, UserId } from '@zuno-ai/shared';
 
 export type MemoryError =
   | { readonly kind: 'over_limit'; readonly reason: string }

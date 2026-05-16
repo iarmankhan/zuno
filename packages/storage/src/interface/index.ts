@@ -14,7 +14,7 @@ import type {
   UserId,
   WorkingCopyId,
   WorkspaceId,
-} from '@zuno/shared';
+} from '@zuno-ai/shared';
 
 // Storage = render shape: messages are persisted in AI SDK UIMessage form so
 // useChat / AI Elements consume them with no converter at the read boundary.

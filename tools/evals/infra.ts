@@ -1,7 +1,7 @@
 import { Pool } from 'pg';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import type { Sandbox } from '@zuno/sandbox/interface';
-import type { Storage } from '@zuno/storage/interface';
+import type { Sandbox } from '@zuno-ai/sandbox/interface';
+import type { Storage } from '@zuno-ai/storage/interface';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
 import type { JudgeModelConfig, RunnerConfig } from './types.js';
 
@@ -30,9 +30,9 @@ export interface BootedInfra {
  * Late-imported so .env values are visible to api-gateway's env loader.
  */
 export async function bootInfra(config: RunnerConfig): Promise<BootedInfra> {
-  const { applyMigrations, createPostgresStorage } = await import('@zuno/storage');
-  const { createDockerSandbox } = await import('@zuno/sandbox-local-docker');
-  const { DEV_ORG_ID, DEV_USER_ID } = await import('@zuno/auth');
+  const { applyMigrations, createPostgresStorage } = await import('@zuno-ai/storage');
+  const { createDockerSandbox } = await import('@zuno-ai/sandbox-local-docker');
+  const { DEV_ORG_ID, DEV_USER_ID } = await import('@zuno-ai/auth');
   const modelFactories = await import('../../apps/api-gateway/src/model-factories.js');
   const tokenFactory = await import('../../apps/api-gateway/src/token-adapter-factory.js');
 
@@ -66,7 +66,7 @@ export async function bootInfra(config: RunnerConfig): Promise<BootedInfra> {
   const sandbox: Sandbox =
     sandboxKind === 'daytona'
       ? await (async () => {
-          const { createDaytonaSandbox } = await import('@zuno/sandbox-daytona');
+          const { createDaytonaSandbox } = await import('@zuno-ai/sandbox-daytona');
           return createDaytonaSandbox({
             apiKey: requireEnv('DAYTONA_API_KEY', 'SANDBOX_KIND=daytona'),
             ...(process.env['DAYTONA_API_URL'] !== undefined

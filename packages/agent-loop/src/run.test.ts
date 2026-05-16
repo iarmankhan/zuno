@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { err, ok, type Result } from 'neverthrow';
-import { sessionId as brandSessionId } from '@zuno/shared';
+import { sessionId as brandSessionId } from '@zuno-ai/shared';
 import type { AgentLoop, RunTurnInput, RunTurnOutput, TurnError, TurnOutcome } from './loop.js';
 import { runToTerminal } from './run.js';
 

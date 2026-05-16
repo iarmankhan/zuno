@@ -1,6 +1,6 @@
 import { ok, type Result } from 'neverthrow';
-import type { Storage, UIMessagePart, Task, Session } from '@zuno/storage/interface';
-import { messageId as brandMessageId, type SessionId, type TaskId } from '@zuno/shared';
+import type { Storage, UIMessagePart, Task, Session } from '@zuno-ai/storage/interface';
+import { messageId as brandMessageId, type SessionId, type TaskId } from '@zuno-ai/shared';
 
 /**
  * Parent-resume flow: when a session in `waiting_on_children` state runs a

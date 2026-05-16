@@ -1,4 +1,4 @@
-import type { UIMessagePart } from '@zuno/storage/interface';
+import type { UIMessagePart } from '@zuno-ai/storage/interface';
 
 export interface PendingToolCall {
   readonly toolCallId: string;

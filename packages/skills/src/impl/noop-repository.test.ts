@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { orgId, userId } from '@zuno/shared';
+import { orgId, userId } from '@zuno-ai/shared';
 import { createNoopSkillRepository } from './noop-repository.js';
 
 const scope = {

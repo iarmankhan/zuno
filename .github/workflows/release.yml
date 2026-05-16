@@ -46,7 +46,7 @@ jobs:
       - run: pnpm test
 
       - name: Build all public packages
-        run: pnpm -r --filter "./packages/**" --filter "!@zuno/tsconfig" --filter "!@zuno/build-config" --filter "!@zuno/boundary-rules" build
+        run: pnpm -r --filter "./packages/**" --filter "!@zuno-ai/tsconfig" --filter "!@zuno-ai/build-config" --filter "!@zuno-ai/boundary-rules" build
 
       # changesets/action either:
       #   - opens a "Version Packages" PR if there are pending changesets in main, or

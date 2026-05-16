@@ -5,7 +5,7 @@
 // my skill roots live?" decision from integrators that have no skills.
 
 import { err, ok, type Result } from 'neverthrow';
-import type { LoadedSkill, SkillSummary } from '@zuno/shared';
+import type { LoadedSkill, SkillSummary } from '@zuno-ai/shared';
 import type { SkillError, SkillRepository, SkillScope } from '../interface/index.js';
 
 export function createNoopSkillRepository(): SkillRepository {

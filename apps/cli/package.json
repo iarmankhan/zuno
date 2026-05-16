@@ -1,5 +1,5 @@
 {
-  "name": "@zuno/cli",
+  "name": "@zuno-ai/cli",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -14,12 +14,12 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@zuno/shared": "workspace:*",
+    "@zuno-ai/shared": "workspace:*",
     "ai": "6.0.168",
     "zod": "^3.23.0"
   },
   "devDependencies": {
-    "@zuno/tsconfig": "workspace:*",
+    "@zuno-ai/tsconfig": "workspace:*",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0"
   }

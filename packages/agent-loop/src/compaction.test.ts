@@ -9,7 +9,7 @@ import {
   userId,
   type SessionId,
   type UserId,
-} from '@zuno/shared';
+} from '@zuno-ai/shared';
 import type {
   AppendMessageInput,
   CreateSessionInput,
@@ -19,7 +19,7 @@ import type {
   SessionState,
   Storage,
   StorageError,
-} from '@zuno/storage/interface';
+} from '@zuno-ai/storage/interface';
 import {
   compactIfNeeded,
   decideCompaction,

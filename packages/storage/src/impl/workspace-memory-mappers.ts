@@ -7,7 +7,7 @@ import {
   userId,
   workingCopyId,
   workspaceId,
-} from '@zuno/shared';
+} from '@zuno-ai/shared';
 import type {
   MemoryDraft,
   MemoryEntry,

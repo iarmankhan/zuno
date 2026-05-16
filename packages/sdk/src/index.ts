@@ -1,12 +1,12 @@
 /**
- * `@zuno/sdk` — embed Zuno in a Node app.
+ * `@zuno-ai/sdk` — embed Zuno in a Node app.
  *
  * The high-level `createZuno(config)` factory wires the underlying
- * packages (`@zuno/agent-loop`, `@zuno/storage`, `@zuno/sandbox-*`,
- * `@zuno/memory`, `@zuno/skills`, `@zuno/ai-sdk-stream`) into a single
+ * packages (`@zuno-ai/agent-loop`, `@zuno-ai/storage`, `@zuno-ai/sandbox-*`,
+ * `@zuno-ai/memory`, `@zuno-ai/skills`, `@zuno-ai/ai-sdk-stream`) into a single
  * `ZunoClient` with a small, stable surface. Power users should drop
- * down to the sub-path exports (`@zuno/sdk/agent-loop`,
- * `@zuno/sdk/storage`, …) when they need finer-grained control.
+ * down to the sub-path exports (`@zuno-ai/sdk/agent-loop`,
+ * `@zuno-ai/sdk/storage`, …) when they need finer-grained control.
  *
  * See `packages/sdk/README.md` for a worked quick-start.
  */
@@ -19,33 +19,33 @@ import {
   type RunTurnInput,
   type RunTurnOutput,
   type TurnError,
-} from '@zuno/agent-loop';
-import { eventsToChunks } from '@zuno/ai-sdk-stream';
-import { createBuiltinMemory, type BuiltinMemoryConfig } from '@zuno/memory';
-import type { MemoryProvider } from '@zuno/memory/interface';
-import type { Sandbox } from '@zuno/sandbox/interface';
-import { createDaytonaSandbox, type DaytonaSandboxConfig } from '@zuno/sandbox-daytona';
+} from '@zuno-ai/agent-loop';
+import { eventsToChunks } from '@zuno-ai/ai-sdk-stream';
+import { createBuiltinMemory, type BuiltinMemoryConfig } from '@zuno-ai/memory';
+import type { MemoryProvider } from '@zuno-ai/memory/interface';
+import type { Sandbox } from '@zuno-ai/sandbox/interface';
+import { createDaytonaSandbox, type DaytonaSandboxConfig } from '@zuno-ai/sandbox-daytona';
 import {
   createDirectSystemSandbox,
   type DirectSystemSandboxConfig,
-} from '@zuno/sandbox-direct-system';
+} from '@zuno-ai/sandbox-direct-system';
 import {
   createDockerSandbox,
   type DockerSandboxConfig,
-} from '@zuno/sandbox-local-docker';
+} from '@zuno-ai/sandbox-local-docker';
 import {
   createFsSkillRepository,
   createNoopSkillRepository,
   type FsSkillRepositoryConfig,
-} from '@zuno/skills';
-import type { SkillRepository } from '@zuno/skills/interface';
+} from '@zuno-ai/skills';
+import type { SkillRepository } from '@zuno-ai/skills/interface';
 import {
   applyMigrations,
   createPostgresStorage,
   type PostgresStorageConfig,
-} from '@zuno/storage';
-import type { EventRow, Session, Storage, StorageError } from '@zuno/storage/interface';
-import type { EventSequence, SessionId, Tool } from '@zuno/shared';
+} from '@zuno-ai/storage';
+import type { EventRow, Session, Storage, StorageError } from '@zuno-ai/storage/interface';
+import type { EventSequence, SessionId, Tool } from '@zuno-ai/shared';
 import type { Result } from 'neverthrow';
 
 export interface ZunoConfig {
@@ -265,6 +265,6 @@ export type {
   RunTurnInput,
   RunTurnOutput,
   TurnError,
-} from '@zuno/agent-loop';
-export type { Storage, EventRow, Session } from '@zuno/storage/interface';
-export type { SessionId, EventSequence } from '@zuno/shared';
+} from '@zuno-ai/agent-loop';
+export type { Storage, EventRow, Session } from '@zuno-ai/storage/interface';
+export type { SessionId, EventSequence } from '@zuno-ai/shared';

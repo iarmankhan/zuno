@@ -4,25 +4,25 @@
   "commit": false,
   "fixed": [
     [
-      "@zuno/sdk",
-      "@zuno/agent-loop",
-      "@zuno/ai-sdk-stream",
-      "@zuno/auth",
-      "@zuno/chat-bot-glue",
-      "@zuno/memory",
-      "@zuno/observability",
-      "@zuno/sandbox",
-      "@zuno/sandbox-daytona",
-      "@zuno/sandbox-direct-system",
-      "@zuno/sandbox-local-docker",
-      "@zuno/shared",
-      "@zuno/skills",
-      "@zuno/storage"
+      "@zuno-ai/sdk",
+      "@zuno-ai/agent-loop",
+      "@zuno-ai/ai-sdk-stream",
+      "@zuno-ai/auth",
+      "@zuno-ai/chat-bot-glue",
+      "@zuno-ai/memory",
+      "@zuno-ai/observability",
+      "@zuno-ai/sandbox",
+      "@zuno-ai/sandbox-daytona",
+      "@zuno-ai/sandbox-direct-system",
+      "@zuno-ai/sandbox-local-docker",
+      "@zuno-ai/shared",
+      "@zuno-ai/skills",
+      "@zuno-ai/storage"
     ]
   ],
   "linked": [],
   "access": "public",
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
-  "ignore": ["@zuno/api-gateway", "@zuno/chat-bot", "@zuno/cli", "@zuno/e2e"]
+  "ignore": ["@zuno-ai/api-gateway", "@zuno-ai/chat-bot", "@zuno-ai/cli", "@zuno-ai/e2e"]
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ok } from 'neverthrow';
 import { z } from 'zod';
-import type { Tool } from '@zuno/shared';
+import type { Tool } from '@zuno-ai/shared';
 import { composeToolList } from './compose-tools.js';
 
 function makeTool(name: string): Tool {

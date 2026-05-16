@@ -2,12 +2,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import {
   applyMigrations,
-} from '@zuno/storage';
+} from '@zuno-ai/storage';
 import {
   authenticate,
   createBetterAuthInstance,
   type BetterAuthInstance,
-} from '@zuno/auth';
+} from '@zuno-ai/auth';
 
 function readField(o: unknown, key: string): unknown {
   if (o === null || typeof o !== 'object') return undefined;

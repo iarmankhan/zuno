@@ -1,2 +1,2 @@
-export * from '@zuno/memory';
-export type * from '@zuno/memory/interface';
+export * from '@zuno-ai/memory';
+export type * from '@zuno-ai/memory/interface';

@@ -11,12 +11,12 @@ export const onlyMemoryPluginRegistersTools = createRule({
     type: 'problem',
     docs: {
       description:
-        'Only @zuno/memory may export `toolDefinitions`. The agent loop accepts tool registrations from one plugin only — extending this list breaks the harness boundary.',
+        'Only @zuno-ai/memory may export `toolDefinitions`. The agent loop accepts tool registrations from one plugin only — extending this list breaks the harness boundary.',
     },
     schema: [],
     messages: {
       forbidden:
-        'Only @zuno/memory may export toolDefinitions. Built-in tools live in @zuno/agent-loop/built-in-tools.ts; everything else must be a skill.',
+        'Only @zuno-ai/memory may export toolDefinitions. Built-in tools live in @zuno-ai/agent-loop/built-in-tools.ts; everything else must be a skill.',
     },
   },
   defaultOptions: [],

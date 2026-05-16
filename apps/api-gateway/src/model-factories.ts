@@ -1,5 +1,5 @@
 // Provider-specific model factories. Lives at the composition root, NOT in
-// `@zuno/agent-loop` — the harness is provider-agnostic and only consumes
+// `@zuno-ai/agent-loop` — the harness is provider-agnostic and only consumes
 // `LanguageModelV3`. Adding a fifth provider should never require a change
 // to the agent-loop package; that's the integration-creep failure mode the
 // GitHub-App walk-back already established as a hard rule.

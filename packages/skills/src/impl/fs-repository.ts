@@ -1,7 +1,7 @@
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { err, ok, type Result } from 'neverthrow';
-import type { LoadedSkill, SkillSummary } from '@zuno/shared';
+import type { LoadedSkill, SkillSummary } from '@zuno-ai/shared';
 import { parseFrontmatter } from '../frontmatter.js';
 import { scanForThreats } from '../threat-patterns.js';
 import type { SkillError, SkillRepository, SkillScope } from '../interface/index.js';

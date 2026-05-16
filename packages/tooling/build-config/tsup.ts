@@ -7,7 +7,7 @@ import { defineConfig, type Options } from 'tsup';
  *
  * ```ts
  * // packages/<name>/tsup.config.ts
- * import { defineZunoTsup } from '@zuno/build-config/tsup';
+ * import { defineZunoTsup } from '@zuno-ai/build-config/tsup';
  * export default defineZunoTsup({ entry: ['src/index.ts'] });
  * ```
  *

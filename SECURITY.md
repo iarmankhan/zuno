@@ -8,7 +8,7 @@ Please include:
 
 - A short description of the issue and its impact.
 - Steps to reproduce, or a minimal proof of concept.
-- The affected Zuno version (`@zuno/sdk` version, commit SHA, or `pnpm zuno --version`).
+- The affected Zuno version (`@zuno-ai/sdk` version, commit SHA, or `pnpm zuno --version`).
 - Your assessment of severity and any mitigations you have already deployed.
 
 We aim to acknowledge reports within **3 business days** and to publish a fix within **30 days** for confirmed issues. Critical vulnerabilities (remote code execution, sandbox escape, secret exfiltration) get expedited handling.
@@ -17,7 +17,7 @@ We aim to acknowledge reports within **3 business days** and to publish a fix wi
 
 In scope:
 
-- The `@zuno/sdk` public surface and every package it transitively exposes (`@zuno/agent-loop`, `@zuno/storage`, `@zuno/sandbox-*`, `@zuno/memory`, `@zuno/skills`, `@zuno/ai-sdk-stream`, `@zuno/auth`, `@zuno/observability`).
+- The `@zuno-ai/sdk` public surface and every package it transitively exposes (`@zuno-ai/agent-loop`, `@zuno-ai/storage`, `@zuno-ai/sandbox-*`, `@zuno-ai/memory`, `@zuno-ai/skills`, `@zuno-ai/ai-sdk-stream`, `@zuno-ai/auth`, `@zuno-ai/observability`).
 - The `apps/api-gateway` HTTP service when deployed against the documented configuration.
 - The bundled skills under `skills/`.
 
@@ -31,7 +31,7 @@ Out of scope:
 
 The README labels the project "not production-ready" for a reason. In particular, watch:
 
-- **`@zuno/sandbox-direct-system`** runs tool calls on the host filesystem with no isolation. Use it only when you fully trust the model output and the calling context. For untrusted code paths use `@zuno/sandbox-local-docker` or `@zuno/sandbox-daytona`.
+- **`@zuno-ai/sandbox-direct-system`** runs tool calls on the host filesystem with no isolation. Use it only when you fully trust the model output and the calling context. For untrusted code paths use `@zuno-ai/sandbox-local-docker` or `@zuno-ai/sandbox-daytona`.
 - **`org_secrets`** are encrypted with AES-256-GCM, but the master `secretEncryptionKey` is the consumer's responsibility — rotating it requires re-encrypting every row. Keep it out of source.
 - **Embedded skill discovery** walks the configured filesystem roots; anyone with write access to those roots can register a new skill. Keep skill roots inside paths your deployment controls.
 

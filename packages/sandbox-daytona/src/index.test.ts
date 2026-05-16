@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, it } from 'vitest';
-import { runSandboxConformance } from '@zuno/sandbox/conformance';
-import type { ProvisionedWorkspace, SnapshotId } from '@zuno/sandbox/interface';
+import { runSandboxConformance } from '@zuno-ai/sandbox/conformance';
+import type { ProvisionedWorkspace, SnapshotId } from '@zuno-ai/sandbox/interface';
 import { createDaytonaSandbox, type DaytonaSandboxTestHooks } from './index.js';
 
 // Conformance against the real Daytona API is an opt-in path: it requires

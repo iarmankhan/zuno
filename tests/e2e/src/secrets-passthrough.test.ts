@@ -5,16 +5,16 @@ import { join } from 'node:path';
 import { Pool } from 'pg';
 import { ok, type Result } from 'neverthrow';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { applyMigrations, createPostgresStorage } from '@zuno/storage';
-import type { Storage } from '@zuno/storage/interface';
-import { buildRoutes } from '@zuno/api-gateway/routes';
-import { createBetterAuthInstance, DEV_ORG_ID, DEV_USER_ID, type BetterAuthInstance } from '@zuno/auth';
-import { ensureWorkspaceReady, type SandboxEnvPolicy } from '@zuno/agent-loop';
+import { applyMigrations, createPostgresStorage } from '@zuno-ai/storage';
+import type { Storage } from '@zuno-ai/storage/interface';
+import { buildRoutes } from '@zuno-ai/api-gateway/routes';
+import { createBetterAuthInstance, DEV_ORG_ID, DEV_USER_ID, type BetterAuthInstance } from '@zuno-ai/auth';
+import { ensureWorkspaceReady, type SandboxEnvPolicy } from '@zuno-ai/agent-loop';
 import {
   workingCopyId as brandWorkingCopyId,
   snapshotId as brandSnapshotId,
   workspaceId as brandWorkspaceId,
-} from '@zuno/shared';
+} from '@zuno-ai/shared';
 import type {
   Sandbox,
   SandboxError,
@@ -23,7 +23,7 @@ import type {
   ProvisionWorkspaceInput,
   ProvisionedWorkspace,
   ProvisionedWorkingCopy,
-} from '@zuno/sandbox/interface';
+} from '@zuno-ai/sandbox/interface';
 import { createStubSandbox } from './stub-sandbox.js';
 
 const TEST_ENCRYPTION_KEY = 'cc'.repeat(32);
@@ -38,7 +38,7 @@ interface CapturedEnv {
  * sandbox layer.
  *
  * After #50, `createWorkingCopy` is called from `ensureWorkspaceReady`
- * inside @zuno/agent-loop on the FIRST sandbox-touching tool dispatch
+ * inside @zuno-ai/agent-loop on the FIRST sandbox-touching tool dispatch
  * — not from POST /agent/runs anymore. Tests drive
  * `ensureWorkspaceReady` directly to exercise the env-passthrough
  * contract without needing a full agent run.

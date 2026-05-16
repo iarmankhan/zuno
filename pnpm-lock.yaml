@@ -26,37 +26,37 @@ importers:
       '@vitest/coverage-v8':
         specifier: ^3.0.0
         version: 3.2.4(vitest@3.2.4(@types/debug@4.1.13)(@types/node@22.19.17)(jiti@2.6.1)(tsx@4.21.0)(yaml@2.8.3))
-      '@zuno/agent-loop':
+      '@zuno-ai/agent-loop':
         specifier: workspace:*
         version: link:packages/agent-loop
-      '@zuno/auth':
+      '@zuno-ai/auth':
         specifier: workspace:*
         version: link:packages/auth
-      '@zuno/boundary-rules':
+      '@zuno-ai/boundary-rules':
         specifier: workspace:*
         version: link:packages/tooling/boundary-rules
-      '@zuno/memory':
+      '@zuno-ai/memory':
         specifier: workspace:*
         version: link:packages/memory
-      '@zuno/sandbox':
+      '@zuno-ai/sandbox':
         specifier: workspace:*
         version: link:packages/sandbox
-      '@zuno/sandbox-daytona':
+      '@zuno-ai/sandbox-daytona':
         specifier: workspace:*
         version: link:packages/sandbox-daytona
-      '@zuno/sandbox-direct-system':
+      '@zuno-ai/sandbox-direct-system':
         specifier: workspace:*
         version: link:packages/sandbox-direct-system
-      '@zuno/sandbox-local-docker':
+      '@zuno-ai/sandbox-local-docker':
         specifier: workspace:*
         version: link:packages/sandbox-local-docker
-      '@zuno/shared':
+      '@zuno-ai/shared':
         specifier: workspace:*
         version: link:packages/shared
-      '@zuno/skills':
+      '@zuno-ai/skills':
         specifier: workspace:*
         version: link:packages/skills
-      '@zuno/storage':
+      '@zuno-ai/storage':
         specifier: workspace:*
         version: link:packages/storage
       ai:
@@ -116,40 +116,40 @@ importers:
       '@hono/node-server':
         specifier: ^1.13.0
         version: 1.19.14(hono@4.12.15)
-      '@zuno/agent-loop':
+      '@zuno-ai/agent-loop':
         specifier: workspace:*
         version: link:../../packages/agent-loop
-      '@zuno/ai-sdk-stream':
+      '@zuno-ai/ai-sdk-stream':
         specifier: workspace:*
         version: link:../../packages/ai-sdk-stream
-      '@zuno/auth':
+      '@zuno-ai/auth':
         specifier: workspace:*
         version: link:../../packages/auth
-      '@zuno/memory':
+      '@zuno-ai/memory':
         specifier: workspace:*
         version: link:../../packages/memory
-      '@zuno/observability':
+      '@zuno-ai/observability':
         specifier: workspace:*
         version: link:../../packages/observability
-      '@zuno/sandbox':
+      '@zuno-ai/sandbox':
         specifier: workspace:*
         version: link:../../packages/sandbox
-      '@zuno/sandbox-daytona':
+      '@zuno-ai/sandbox-daytona':
         specifier: workspace:*
         version: link:../../packages/sandbox-daytona
-      '@zuno/sandbox-direct-system':
+      '@zuno-ai/sandbox-direct-system':
         specifier: workspace:*
         version: link:../../packages/sandbox-direct-system
-      '@zuno/sandbox-local-docker':
+      '@zuno-ai/sandbox-local-docker':
         specifier: workspace:*
         version: link:../../packages/sandbox-local-docker
-      '@zuno/shared':
+      '@zuno-ai/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@zuno/skills':
+      '@zuno-ai/skills':
         specifier: workspace:*
         version: link:../../packages/skills
-      '@zuno/storage':
+      '@zuno-ai/storage':
         specifier: workspace:*
         version: link:../../packages/storage
       ai:
@@ -168,7 +168,7 @@ importers:
         specifier: ^3.23.0
         version: 3.25.76
     devDependencies:
-      '@zuno/tsconfig':
+      '@zuno-ai/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tooling/tsconfig
       tsx:
@@ -186,13 +186,13 @@ importers:
       '@hono/node-server':
         specifier: ^1.13.0
         version: 1.19.14(hono@4.12.15)
-      '@zuno/chat-bot-glue':
+      '@zuno-ai/chat-bot-glue':
         specifier: workspace:*
         version: link:../../packages/chat-bot-glue
-      '@zuno/shared':
+      '@zuno-ai/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@zuno/storage':
+      '@zuno-ai/storage':
         specifier: workspace:*
         version: link:../../packages/storage
       chat:
@@ -208,7 +208,7 @@ importers:
         specifier: ^3.23.0
         version: 3.25.76
     devDependencies:
-      '@zuno/tsconfig':
+      '@zuno-ai/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tooling/tsconfig
       tsx:
@@ -223,7 +223,7 @@ importers:
 
   apps/cli:
     dependencies:
-      '@zuno/shared':
+      '@zuno-ai/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       ai:
@@ -233,7 +233,7 @@ importers:
         specifier: ^3.23.0
         version: 3.25.76
     devDependencies:
-      '@zuno/tsconfig':
+      '@zuno-ai/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tooling/tsconfig
       tsx:
@@ -248,19 +248,19 @@ importers:
       '@ai-sdk/provider':
         specifier: ^3.0.8
         version: 3.0.8
-      '@zuno/memory':
+      '@zuno-ai/memory':
         specifier: workspace:*
         version: link:../memory
-      '@zuno/sandbox':
+      '@zuno-ai/sandbox':
         specifier: workspace:*
         version: link:../sandbox
-      '@zuno/shared':
+      '@zuno-ai/shared':
         specifier: workspace:*
         version: link:../shared
-      '@zuno/skills':
+      '@zuno-ai/skills':
         specifier: workspace:*
         version: link:../skills
-      '@zuno/storage':
+      '@zuno-ai/storage':
         specifier: workspace:*
         version: link:../storage
       neverthrow:
@@ -270,10 +270,10 @@ importers:
         specifier: ^3.23.0
         version: 3.25.76
     devDependencies:
-      '@zuno/build-config':
+      '@zuno-ai/build-config':
         specifier: workspace:*
         version: link:../tooling/build-config
-      '@zuno/tsconfig':
+      '@zuno-ai/tsconfig':
         specifier: workspace:*
         version: link:../tooling/tsconfig
       ai:
@@ -288,17 +288,17 @@ importers:
 
   packages/ai-sdk-stream:
     dependencies:
-      '@zuno/shared':
+      '@zuno-ai/shared':
         specifier: workspace:*
         version: link:../shared
-      '@zuno/storage':
+      '@zuno-ai/storage':
         specifier: workspace:*
         version: link:../storage
     devDependencies:
-      '@zuno/build-config':
+      '@zuno-ai/build-config':
         specifier: workspace:*
         version: link:../tooling/build-config
-      '@zuno/tsconfig':
+      '@zuno-ai/tsconfig':
         specifier: workspace:*
         version: link:../tooling/tsconfig
       ai:
@@ -316,7 +316,7 @@ importers:
 
   packages/auth:
     dependencies:
-      '@zuno/shared':
+      '@zuno-ai/shared':
         specifier: workspace:*
         version: link:../shared
       better-auth:
@@ -332,10 +332,10 @@ importers:
       '@types/pg':
         specifier: ^8.11.0
         version: 8.20.0
-      '@zuno/build-config':
+      '@zuno-ai/build-config':
         specifier: workspace:*
         version: link:../tooling/build-config
-      '@zuno/tsconfig':
+      '@zuno-ai/tsconfig':
         specifier: workspace:*
         version: link:../tooling/tsconfig
       pg:
@@ -350,20 +350,20 @@ importers:
 
   packages/chat-bot-glue:
     dependencies:
-      '@zuno/shared':
+      '@zuno-ai/shared':
         specifier: workspace:*
         version: link:../shared
-      '@zuno/storage':
+      '@zuno-ai/storage':
         specifier: workspace:*
         version: link:../storage
       neverthrow:
         specifier: ^8.1.0
         version: 8.2.0
     devDependencies:
-      '@zuno/build-config':
+      '@zuno-ai/build-config':
         specifier: workspace:*
         version: link:../tooling/build-config
-      '@zuno/tsconfig':
+      '@zuno-ai/tsconfig':
         specifier: workspace:*
         version: link:../tooling/tsconfig
       tsup:
@@ -378,10 +378,10 @@ importers:
 
   packages/memory:
     dependencies:
-      '@zuno/shared':
+      '@zuno-ai/shared':
         specifier: workspace:*
         version: link:../shared
-      '@zuno/storage':
+      '@zuno-ai/storage':
         specifier: workspace:*
         version: link:../storage
       neverthrow:
@@ -394,10 +394,10 @@ importers:
       '@testcontainers/postgresql':
         specifier: ^10.13.0
         version: 10.28.0
-      '@zuno/build-config':
+      '@zuno-ai/build-config':
         specifier: workspace:*
         version: link:../tooling/build-config
-      '@zuno/tsconfig':
+      '@zuno-ai/tsconfig':
         specifier: workspace:*
         version: link:../tooling/tsconfig
       pg:
@@ -418,17 +418,17 @@ importers:
       '@ai-sdk/provider':
         specifier: ^3.0.8
         version: 3.0.8
-      '@zuno/shared':
+      '@zuno-ai/shared':
         specifier: workspace:*
         version: link:../shared
       zod:
         specifier: ^3.23.0
         version: 3.25.76
     devDependencies:
-      '@zuno/build-config':
+      '@zuno-ai/build-config':
         specifier: workspace:*
         version: link:../tooling/build-config
-      '@zuno/tsconfig':
+      '@zuno-ai/tsconfig':
         specifier: workspace:*
         version: link:../tooling/tsconfig
       ai:
@@ -443,7 +443,7 @@ importers:
 
   packages/sandbox:
     dependencies:
-      '@zuno/shared':
+      '@zuno-ai/shared':
         specifier: workspace:*
         version: link:../shared
       neverthrow:
@@ -453,10 +453,10 @@ importers:
         specifier: ^3.23.0
         version: 3.25.76
     devDependencies:
-      '@zuno/build-config':
+      '@zuno-ai/build-config':
         specifier: workspace:*
         version: link:../tooling/build-config
-      '@zuno/tsconfig':
+      '@zuno-ai/tsconfig':
         specifier: workspace:*
         version: link:../tooling/tsconfig
       tsup:
@@ -471,20 +471,20 @@ importers:
       '@daytonaio/sdk':
         specifier: ^0.169.0
         version: 0.169.0(ws@8.20.0)
-      '@zuno/sandbox':
+      '@zuno-ai/sandbox':
         specifier: workspace:*
         version: link:../sandbox
-      '@zuno/shared':
+      '@zuno-ai/shared':
         specifier: workspace:*
         version: link:../shared
       neverthrow:
         specifier: ^8.1.0
         version: 8.2.0
     devDependencies:
-      '@zuno/build-config':
+      '@zuno-ai/build-config':
         specifier: workspace:*
         version: link:../tooling/build-config
-      '@zuno/tsconfig':
+      '@zuno-ai/tsconfig':
         specifier: workspace:*
         version: link:../tooling/tsconfig
       tsup:
@@ -496,10 +496,10 @@ importers:
 
   packages/sandbox-direct-system:
     dependencies:
-      '@zuno/sandbox':
+      '@zuno-ai/sandbox':
         specifier: workspace:*
         version: link:../sandbox
-      '@zuno/shared':
+      '@zuno-ai/shared':
         specifier: workspace:*
         version: link:../shared
       execa:
@@ -509,10 +509,10 @@ importers:
         specifier: ^8.1.0
         version: 8.2.0
     devDependencies:
-      '@zuno/build-config':
+      '@zuno-ai/build-config':
         specifier: workspace:*
         version: link:../tooling/build-config
-      '@zuno/tsconfig':
+      '@zuno-ai/tsconfig':
         specifier: workspace:*
         version: link:../tooling/tsconfig
       tsup:
@@ -524,10 +524,10 @@ importers:
 
   packages/sandbox-local-docker:
     dependencies:
-      '@zuno/sandbox':
+      '@zuno-ai/sandbox':
         specifier: workspace:*
         version: link:../sandbox
-      '@zuno/shared':
+      '@zuno-ai/shared':
         specifier: workspace:*
         version: link:../shared
       execa:
@@ -537,10 +537,10 @@ importers:
         specifier: ^8.1.0
         version: 8.2.0
     devDependencies:
-      '@zuno/build-config':
+      '@zuno-ai/build-config':
         specifier: workspace:*
         version: link:../tooling/build-config
-      '@zuno/tsconfig':
+      '@zuno-ai/tsconfig':
         specifier: workspace:*
         version: link:../tooling/tsconfig
       tsup:
@@ -552,44 +552,44 @@ importers:
 
   packages/sdk:
     dependencies:
-      '@zuno/agent-loop':
+      '@zuno-ai/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
-      '@zuno/ai-sdk-stream':
+      '@zuno-ai/ai-sdk-stream':
         specifier: workspace:*
         version: link:../ai-sdk-stream
-      '@zuno/memory':
+      '@zuno-ai/memory':
         specifier: workspace:*
         version: link:../memory
-      '@zuno/sandbox':
+      '@zuno-ai/sandbox':
         specifier: workspace:*
         version: link:../sandbox
-      '@zuno/sandbox-daytona':
+      '@zuno-ai/sandbox-daytona':
         specifier: workspace:*
         version: link:../sandbox-daytona
-      '@zuno/sandbox-direct-system':
+      '@zuno-ai/sandbox-direct-system':
         specifier: workspace:*
         version: link:../sandbox-direct-system
-      '@zuno/sandbox-local-docker':
+      '@zuno-ai/sandbox-local-docker':
         specifier: workspace:*
         version: link:../sandbox-local-docker
-      '@zuno/shared':
+      '@zuno-ai/shared':
         specifier: workspace:*
         version: link:../shared
-      '@zuno/skills':
+      '@zuno-ai/skills':
         specifier: workspace:*
         version: link:../skills
-      '@zuno/storage':
+      '@zuno-ai/storage':
         specifier: workspace:*
         version: link:../storage
       neverthrow:
         specifier: ^8.1.0
         version: 8.2.0
     devDependencies:
-      '@zuno/build-config':
+      '@zuno-ai/build-config':
         specifier: workspace:*
         version: link:../tooling/build-config
-      '@zuno/tsconfig':
+      '@zuno-ai/tsconfig':
         specifier: workspace:*
         version: link:../tooling/tsconfig
       ai:
@@ -620,10 +620,10 @@ importers:
       '@types/uuid':
         specifier: ^10.0.0
         version: 10.0.0
-      '@zuno/build-config':
+      '@zuno-ai/build-config':
         specifier: workspace:*
         version: link:../tooling/build-config
-      '@zuno/tsconfig':
+      '@zuno-ai/tsconfig':
         specifier: workspace:*
         version: link:../tooling/tsconfig
       tsup:
@@ -635,7 +635,7 @@ importers:
 
   packages/skills:
     dependencies:
-      '@zuno/shared':
+      '@zuno-ai/shared':
         specifier: workspace:*
         version: link:../shared
       gray-matter:
@@ -648,10 +648,10 @@ importers:
         specifier: ^3.23.0
         version: 3.25.76
     devDependencies:
-      '@zuno/build-config':
+      '@zuno-ai/build-config':
         specifier: workspace:*
         version: link:../tooling/build-config
-      '@zuno/tsconfig':
+      '@zuno-ai/tsconfig':
         specifier: workspace:*
         version: link:../tooling/tsconfig
       tsup:
@@ -663,7 +663,7 @@ importers:
 
   packages/storage:
     dependencies:
-      '@zuno/shared':
+      '@zuno-ai/shared':
         specifier: workspace:*
         version: link:../shared
       neverthrow:
@@ -679,10 +679,10 @@ importers:
       '@types/pg':
         specifier: ^8.11.10
         version: 8.20.0
-      '@zuno/build-config':
+      '@zuno-ai/build-config':
         specifier: workspace:*
         version: link:../tooling/build-config
-      '@zuno/tsconfig':
+      '@zuno-ai/tsconfig':
         specifier: workspace:*
         version: link:../tooling/tsconfig
       ai:
@@ -713,7 +713,7 @@ importers:
         specifier: ^8.12.0
         version: 8.59.0(eslint@9.39.4(jiti@2.6.1))(typescript@5.9.3)
     devDependencies:
-      '@zuno/tsconfig':
+      '@zuno-ai/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
       typescript:
@@ -739,31 +739,31 @@ importers:
       '@testcontainers/postgresql':
         specifier: ^10.13.0
         version: 10.28.0
-      '@zuno/agent-loop':
+      '@zuno-ai/agent-loop':
         specifier: workspace:*
         version: link:../../packages/agent-loop
-      '@zuno/api-gateway':
+      '@zuno-ai/api-gateway':
         specifier: workspace:*
         version: link:../../apps/api-gateway
-      '@zuno/auth':
+      '@zuno-ai/auth':
         specifier: workspace:*
         version: link:../../packages/auth
-      '@zuno/memory':
+      '@zuno-ai/memory':
         specifier: workspace:*
         version: link:../../packages/memory
-      '@zuno/observability':
+      '@zuno-ai/observability':
         specifier: workspace:*
         version: link:../../packages/observability
-      '@zuno/sandbox':
+      '@zuno-ai/sandbox':
         specifier: workspace:*
         version: link:../../packages/sandbox
-      '@zuno/shared':
+      '@zuno-ai/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@zuno/skills':
+      '@zuno-ai/skills':
         specifier: workspace:*
         version: link:../../packages/skills
-      '@zuno/storage':
+      '@zuno-ai/storage':
         specifier: workspace:*
         version: link:../../packages/storage
       ai:
@@ -782,7 +782,7 @@ importers:
       '@types/pg':
         specifier: ^8.11.0
         version: 8.20.0
-      '@zuno/tsconfig':
+      '@zuno-ai/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tooling/tsconfig
       tsx:

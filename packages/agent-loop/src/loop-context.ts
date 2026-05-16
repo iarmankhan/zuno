@@ -1,7 +1,7 @@
 import type { ModelMessage, ToolContent, ToolSet } from 'ai';
-import type { Tool, ToolContext } from '@zuno/shared';
-import type { Message, Session, Storage } from '@zuno/storage/interface';
-import type { SkillRepository, SkillScope } from '@zuno/skills/interface';
+import type { Tool, ToolContext } from '@zuno-ai/shared';
+import type { Message, Session, Storage } from '@zuno-ai/storage/interface';
+import type { SkillRepository, SkillScope } from '@zuno-ai/skills/interface';
 
 export const SYSTEM_PROMPT = `You are Zuno, a general-purpose autonomous agent. Each session runs inside a sandboxed Linux workspace with a built-in toolkit (todo_write, read, write, edit, grep, bash, fetch, glob, load_skill, plus any org-installed skills).
 

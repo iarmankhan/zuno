@@ -1,7 +1,7 @@
 import { execSync } from 'node:child_process';
 import { afterAll, beforeAll, describe, it } from 'vitest';
-import { runSandboxConformance } from '@zuno/sandbox/conformance';
-import type { ProvisionedWorkspace, Sandbox, SnapshotId } from '@zuno/sandbox/interface';
+import { runSandboxConformance } from '@zuno-ai/sandbox/conformance';
+import type { ProvisionedWorkspace, Sandbox, SnapshotId } from '@zuno-ai/sandbox/interface';
 import { createDockerSandbox } from './index.js';
 
 const TEST_BASE_IMAGE = 'zuno-test-base:latest';

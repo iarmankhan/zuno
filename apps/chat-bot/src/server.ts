@@ -5,7 +5,7 @@
 //   2. New thread → POST /agent/runs → chat_thread_session_map
 //   3. Reply in thread → POST /agent/runs/:id/messages
 //   4. Background per-thread bridge subscribes to Storage events and
-//      posts back to the thread via @zuno/chat-bot-glue
+//      posts back to the thread via @zuno-ai/chat-bot-glue
 //
 // Real Slack workspace credentials don't ship with the repo; the smoke
 // test path is gated behind a future RUN_REAL_SLACK=1 env flag (mirror
@@ -17,13 +17,13 @@ import { serve } from '@hono/node-server';
 import { Chat, type Adapter, type Message as ChatMessage, type Thread as ChatThread } from 'chat';
 import { createSlackAdapter } from '@chat-adapter/slack';
 import { Hono } from 'hono';
-import { createPostgresStorage } from '@zuno/storage';
+import { createPostgresStorage } from '@zuno-ai/storage';
 import {
   bridgeAgentEventsToThread,
   type ChatBotVerbosity,
   type ThreadPost,
-} from '@zuno/chat-bot-glue';
-import { sessionId as brandSessionId } from '@zuno/shared';
+} from '@zuno-ai/chat-bot-glue';
+import { sessionId as brandSessionId } from '@zuno-ai/shared';
 import { loadEnv } from './env.js';
 import { GatewayClient } from './gateway-client.js';
 import { createInMemoryStateAdapter } from './state-adapter.js';

@@ -1,4 +1,4 @@
-// Lazy sandbox provisioning (#50). Lives in @zuno/agent-loop because
+// Lazy sandbox provisioning (#50). Lives in @zuno-ai/agent-loop because
 // `dispatchTool` is the trigger — first sandbox-touching tool call on a
 // session in `workspace_state='none'` spins up a working copy on
 // demand. Pure-LLM turns never reach this path.
@@ -9,9 +9,9 @@
 // session rows.
 
 import { err, ok, type Result } from 'neverthrow';
-import type { OrgId, SessionId, WorkingCopyId } from '@zuno/shared';
-import { archiveRef as brandArchiveRef, type SandboxError, type WorkspaceController } from '@zuno/sandbox/interface';
-import type { Session, Storage } from '@zuno/storage/interface';
+import type { OrgId, SessionId, WorkingCopyId } from '@zuno-ai/shared';
+import { archiveRef as brandArchiveRef, type SandboxError, type WorkspaceController } from '@zuno-ai/sandbox/interface';
+import type { Session, Storage } from '@zuno-ai/storage/interface';
 import { timedLifecycle } from './lifecycle-telemetry.js';
 
 export interface SandboxEnvPolicy {

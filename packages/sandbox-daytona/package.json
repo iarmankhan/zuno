@@ -1,5 +1,5 @@
 {
-  "name": "@zuno/sandbox-daytona",
+  "name": "@zuno-ai/sandbox-daytona",
   "version": "0.1.0",
   "private": false,
   "license": "MIT",
@@ -18,14 +18,14 @@
   },
   "dependencies": {
     "@daytonaio/sdk": "^0.169.0",
-    "@zuno/sandbox": "workspace:*",
-    "@zuno/shared": "workspace:*",
+    "@zuno-ai/sandbox": "workspace:*",
+    "@zuno-ai/shared": "workspace:*",
     "neverthrow": "^8.1.0"
   },
   "devDependencies": {
-    "@zuno/tsconfig": "workspace:*",
+    "@zuno-ai/tsconfig": "workspace:*",
     "typescript": "^5.6.0",
-    "@zuno/build-config": "workspace:*",
+    "@zuno-ai/build-config": "workspace:*",
     "tsup": "^8.5.1"
   },
   "sideEffects": false,

@@ -6,7 +6,7 @@ import {
   userId,
   workingCopyId as brandWorkingCopyId,
   workspaceId as brandWorkspaceId,
-} from '@zuno/shared';
+} from '@zuno-ai/shared';
 import type { ConformanceFactory } from './index.js';
 import type { Storage } from '../interface/index.js';
 

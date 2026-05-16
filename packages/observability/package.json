@@ -1,5 +1,5 @@
 {
-  "name": "@zuno/observability",
+  "name": "@zuno-ai/observability",
   "version": "0.1.0",
   "private": false,
   "license": "MIT",
@@ -19,12 +19,12 @@
   "dependencies": {
     "@ai-sdk/provider": "^3.0.8",
     "zod": "^3.23.0",
-    "@zuno/shared": "workspace:*"
+    "@zuno-ai/shared": "workspace:*"
   },
   "devDependencies": {
-    "@zuno/tsconfig": "workspace:*",
+    "@zuno-ai/tsconfig": "workspace:*",
     "typescript": "^5.6.0",
-    "@zuno/build-config": "workspace:*",
+    "@zuno-ai/build-config": "workspace:*",
     "tsup": "^8.5.1",
     "ai": "^6.0.0"
   },

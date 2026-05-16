@@ -9,7 +9,7 @@ import {
   workspaceId as brandWorkspaceId,
   type WorkingCopyId,
   type WorkspaceId,
-} from '@zuno/shared';
+} from '@zuno-ai/shared';
 import type {
   AttachWorkingCopyInput,
   ArchiveRef,
@@ -32,7 +32,7 @@ import type {
   SnapshotId,
   WriteInput,
   WriteOutput,
-} from '@zuno/sandbox/interface';
+} from '@zuno-ai/sandbox/interface';
 
 export interface DirectSystemSandboxConfig {
   readonly rootDir?: string;

@@ -9,7 +9,7 @@
 // callers that own the session end-to-end.
 
 import { err, ok, type Result } from 'neverthrow';
-import type { SessionId } from '@zuno/shared';
+import type { SessionId } from '@zuno-ai/shared';
 import type {
   AgentLoop,
   RunTurnOutput,

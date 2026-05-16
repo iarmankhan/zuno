@@ -13,7 +13,7 @@ import {
   type UserId,
   type WorkingCopyId,
   type WorkspaceId,
-} from '@zuno/shared';
+} from '@zuno-ai/shared';
 import type {
   AppendEventInput,
   AppendMemoryDraftInput,

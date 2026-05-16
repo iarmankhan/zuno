@@ -5,7 +5,7 @@ import {
   userId as brandUserId,
   type AgentEvent,
   type SessionId,
-} from '@zuno/shared';
+} from '@zuno-ai/shared';
 
 const SERVICE_ACCOUNT_USER_SENTINEL = brandUserId('00000000-0000-0000-0000-000000000000');
 import { type AgentLoopDeps } from './deps.js';

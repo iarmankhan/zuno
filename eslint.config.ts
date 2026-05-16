@@ -1,6 +1,6 @@
 import tseslint from 'typescript-eslint';
 import boundaries from 'eslint-plugin-boundaries';
-import zunoBoundaries from '@zuno/boundary-rules';
+import zunoBoundaries from '@zuno-ai/boundary-rules';
 
 export default tseslint.config(
   {

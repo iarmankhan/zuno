@@ -1,8 +1,8 @@
-// @zuno/chat-bot-glue
+// @zuno-ai/chat-bot-glue
 //
 // Translates between Zuno's `Storage.subscribeEvents` stream and a
 // chat-platform thread (Slack, Teams, Discord, …). Lives between the
-// platform adapter (`@chat-adapter/slack`) and `@zuno/storage`. Knows
+// platform adapter (`@chat-adapter/slack`) and `@zuno-ai/storage`. Knows
 // nothing about a specific platform — the caller passes a `postFn` that
 // owns the platform-specific posting (text, card, JSX).
 //
@@ -15,12 +15,12 @@ import type {
   EventSequence,
   FailureReason,
   SessionId,
-} from '@zuno/shared';
-import type { Storage, EventRow } from '@zuno/storage/interface';
+} from '@zuno-ai/shared';
+import type { Storage, EventRow } from '@zuno-ai/storage/interface';
 
 /**
  * Mapping from agent FailureReason → user-facing thread message.
- * Data-driven on purpose: any new FailureReason added to @zuno/shared
+ * Data-driven on purpose: any new FailureReason added to @zuno-ai/shared
  * shows up here as a TS exhaustiveness error; you can't ship a new
  * failure mode without telling chat users what to do about it.
  */

@@ -1,9 +1,9 @@
 /**
- * SDK consumer smoke test — packs `@zuno/sdk` and consumes it from a
+ * SDK consumer smoke test — packs `@zuno-ai/sdk` and consumes it from a
  * scratch directory, mimicking what a real downstream installer sees.
  *
  * Acceptance shape:
- *   - `pnpm add @zuno/sdk ai drizzle-orm pg` (simulated via the tarball)
+ *   - `pnpm add @zuno-ai/sdk ai drizzle-orm pg` (simulated via the tarball)
  *     followed by `createZuno(...)` compiles, runs, and successfully
  *     completes one `runTurn` against a non-trivial prompt.
  *
@@ -30,23 +30,23 @@ function fail(reason: string): never {
 }
 
 async function main(): Promise<void> {
-  step('pack @zuno/sdk and its workspace deps');
+  step('pack @zuno-ai/sdk and its workspace deps');
   // `pnpm pack` on the root with --recursive --filter would pack each
   // package separately into a single tarball directory. For a smoke test
   // we just need the SDK + the packages it imports at runtime.
   const PACK_ORDER = [
-    '@zuno/shared',
-    '@zuno/storage',
-    '@zuno/memory',
-    '@zuno/skills',
-    '@zuno/sandbox',
-    '@zuno/sandbox-direct-system',
-    '@zuno/sandbox-local-docker',
-    '@zuno/sandbox-daytona',
-    '@zuno/observability',
-    '@zuno/agent-loop',
-    '@zuno/ai-sdk-stream',
-    '@zuno/sdk',
+    '@zuno-ai/shared',
+    '@zuno-ai/storage',
+    '@zuno-ai/memory',
+    '@zuno-ai/skills',
+    '@zuno-ai/sandbox',
+    '@zuno-ai/sandbox-direct-system',
+    '@zuno-ai/sandbox-local-docker',
+    '@zuno-ai/sandbox-daytona',
+    '@zuno-ai/observability',
+    '@zuno-ai/agent-loop',
+    '@zuno-ai/ai-sdk-stream',
+    '@zuno-ai/sdk',
   ];
 
   const packDir = mkdtempSync(join(tmpdir(), 'zuno-smoke-pack-'));
@@ -72,7 +72,7 @@ async function main(): Promise<void> {
     // Tarball name format: zuno-<short>-0.1.0.tgz
     const match = t.match(/^zuno-(.+?)-\d/);
     if (match === null) fail(`could not parse tarball name: ${t}`);
-    const name = `@zuno/${match[1]!}`;
+    const name = `@zuno-ai/${match[1]!}`;
     resolutions[name] = `file:${abs}`;
   }
   writeFileSync(
@@ -108,9 +108,9 @@ async function main(): Promise<void> {
     writeFileSync(
       consumerEntry,
       `
-import { createZuno } from '@zuno/sdk';
+import { createZuno } from '@zuno-ai/sdk';
 import { anthropic } from '@ai-sdk/anthropic';
-import { orgId, userId, newId } from '@zuno/shared';
+import { orgId, userId, newId } from '@zuno-ai/shared';
 
 const skipModelLeg = !process.env.ANTHROPIC_API_KEY;
 

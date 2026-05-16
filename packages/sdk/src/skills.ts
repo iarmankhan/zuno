@@ -1,2 +1,2 @@
-export * from '@zuno/skills';
-export type * from '@zuno/skills/interface';
+export * from '@zuno-ai/skills';
+export type * from '@zuno-ai/skills/interface';

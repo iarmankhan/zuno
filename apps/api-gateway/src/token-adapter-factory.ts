@@ -1,5 +1,5 @@
 // Provider-aware token-adapter factory. Lives at the composition root, NOT
-// in @zuno/agent-loop — the harness only knows the abstract `TokenAdapter`
+// in @zuno-ai/agent-loop — the harness only knows the abstract `TokenAdapter`
 // shape. This file is where a fifth provider would plug in its tokenizer.
 
 import {
@@ -12,7 +12,7 @@ import {
   estimateMessageTokensHeuristic,
   heuristicTokenAdapter,
   type TokenAdapter,
-} from '@zuno/agent-loop';
+} from '@zuno-ai/agent-loop';
 import type { ModelMessage } from 'ai';
 
 /**

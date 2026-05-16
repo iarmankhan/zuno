@@ -8,8 +8,8 @@ import {
   type Tool,
   type ToolContext,
   type WorkingCopyId,
-} from '@zuno/shared';
-import type { Storage, UIMessagePart } from '@zuno/storage/interface';
+} from '@zuno-ai/shared';
+import type { Storage, UIMessagePart } from '@zuno-ai/storage/interface';
 import { dispatchTool } from './built-in-tools.js';
 import { partsAfterToolResult, type PendingToolCall } from './message-parts.js';
 

@@ -5,8 +5,8 @@ import {
   type SessionId,
   type Tool,
   type ToolError,
-} from '@zuno/shared';
-import type { MemoryEntry, Storage } from '@zuno/storage/interface';
+} from '@zuno-ai/shared';
+import type { MemoryEntry, Storage } from '@zuno-ai/storage/interface';
 import type { MemoryError, MemoryProvider, MemoryScope, SyncTurnInput } from '../interface/index.js';
 import { scanForThreats } from '../threat-patterns.js';
 
